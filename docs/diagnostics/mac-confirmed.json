@@ -1,0 +1,46 @@
+[
+  {
+    "domain": "gmail.com",
+    "mx": "gmail-smtp-in.l.google.com",
+    "family": "IPv4",
+    "time": "2026-12-19T01:16:57+00:00",
+    "mail_submitted": false,
+    "dns": "found",
+    "resolved_family": "IPv4",
+    "phase": "connect",
+    "error": "TimeoutError: timed out"
+  },
+  {
+    "domain": "gmail.com",
+    "mx": "gmail-smtp-in.l.google.com",
+    "family": "IPv6",
+    "time": "2026-12-19T01:16:57+00:00",
+    "mail_submitted": false,
+    "dns": "found",
+    "resolved_family": "IPv6",
+    "phase": "connect",
+    "error": "TimeoutError: timed out"
+  },
+  {
+    "domain": "[Microsoft 365 test domain]",
+    "mx": "[tenant].mail.protection.outlook.com",
+    "family": "IPv4",
+    "time": "2026-12-19T01:16:57+00:00",
+    "mail_submitted": false,
+    "dns": "found",
+    "resolved_family": "IPv4",
+    "phase": "connect",
+    "error": "TimeoutError: timed out"
+  },
+  {
+    "domain": "[Microsoft 365 test domain]",
+    "mx": "[tenant].mail.protection.outlook.com",
+    "family": "IPv6",
+    "time": "2026-12-19T01:16:57+00:00",
+    "mail_submitted": false,
+    "dns": "found",
+    "resolved_family": "IPv6",
+    "phase": "connect",
+    "error": "TimeoutError: timed out"
+  }
+]

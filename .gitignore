@@ -1,0 +1,40 @@
+# Generated runtime, upstream sources and build caches
+/runtime/
+/build/
+/cache/
+/zig-out/
+.zig-cache/
+*.pill
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+
+# Private planet state, test mail and credentials
+/maildata/
+/.tlon-mail-lab/
+/hosted/
+/garden/
+/network/
+.urb/
+*.sqlite3*
+*.db
+*.log
+*.sock
+*.pem
+*.key
+*.pub
+*.crt
+*.p12
+*.pfx
+*.env
+.env.*
+*-mail.json
+
+# Local operator evidence and generated distribution files
+/private/
+/diagnostic-output/
+/release/
+*.eml
+*.mbox

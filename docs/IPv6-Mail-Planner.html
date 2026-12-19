@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>IPv6 for bot mail · Routing and address costs</title>
+<style>
+:root{font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--ink:#1c1d1b;--muted:#62645f;--line:#e2e4de;--paper:#f6f6f3;--accent:#f9db6a;--pale:#fff6ce;--green:#20613e;--brick:#96331e;color:var(--ink)}
+*{box-sizing:border-box;min-width:0}
+body,h1,h2,h3,p,pre{margin:0}
+main,header>div,footer{width:min(1120px,91%);margin:auto}
+header{border-bottom:1px solid var(--line)}
+header>div,.brand,footer,.spread{display:flex;align-items:center;justify-content:space-between;gap:15px}
+header>div{height:68px}
+.brand{font-weight:620;font-size:18px;letter-spacing:-.5px;gap:11px}
+.brand svg{width:29px;height:29px}
+small,footer,.fine{font-size:14px;line-height:1.48;color:var(--muted)}
+main{padding:37px 0 20px}
+h1{font-size:clamp(34px,4vw,49px);line-height:1.06;letter-spacing:-.057em;font-weight:590}
+h2{font-size:23px;line-height:1.18;letter-spacing:-.038em;font-weight:590}
+h3{font-size:16px;letter-spacing:-.023em}
+.lede{margin:13px 0 24px;color:#54574f;max-width:76ch;font-size:17px}
+a{color:inherit;text-underline-offset:.19em}
+input,button{font:inherit;color:inherit}
+button,summary{cursor:pointer}
+:focus-visible{outline:3px solid #8b4b19;outline-offset:3px}
+.switch{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:5px;background:var(--paper);border-radius:15px}
+.switch button{border-radius:11px;border:0;background:transparent;padding:13px 12px;letter-spacing:-.017em;font-weight:540;line-height:1.3}
+.switch button:hover{background:#e6e6e0}
+.switch button[aria-pressed=true]{background:var(--ink);color:white}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:clamp(24px,4.6vw,62px);margin:32px 0 27px}
+.intro{margin-top:7px}
+table{border-collapse:collapse;table-layout:fixed;width:100%;text-align:left;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{font-weight:430;padding:13px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;vertical-align:middle}
+th:first-child,td:first-child{padding-left:0}
+th:last-child,td:last-child{padding-right:0}
+tbody th{font-weight:580;letter-spacing:-.02em}
+thead th{padding-top:15px;padding-bottom:9px;color:var(--muted);font-size:14px}
+td span{display:inline-flex;align-items:center;gap:7px}
+td span:before{content:"";height:7px;width:7px;flex-shrink:0;background:currentColor;border-radius:100%}
+td .ok{color:var(--green)}td .fail{color:var(--brick)}td .pool{color:#735514}
+#compat th:first-child{width:29%}
+#reason{margin-top:16px;font-size:15px;min-height:44px;margin-bottom:8px}
+#reason b{font-weight:620}
+.controls{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:17px}
+label{font-size:14px;color:var(--muted)}
+input{margin-top:6px;border:1px solid #d6d7d0;border-radius:9px;padding:9px 10px;display:block;width:100%;color:var(--ink);font-size:16px;font-variant-numeric:tabular-nums}
+input:disabled{background:#f6f6f3;color:#858780}
+input:invalid{border-color:#ad4c29}
+#reset{font-size:14px;color:var(--muted);padding:0;background:none;border:0;text-decoration:underline;text-underline-offset:3px}
+.score{margin:17px 0 11px;background:var(--pale);border-radius:15px;padding:18px 21px;overflow-wrap:anywhere}
+.score strong{display:inline-block;font-size:clamp(32px,3.25vw,46px);letter-spacing:-.052em;line-height:1;margin:9px 5px 9px 0;font-weight:590}
+.score small,.score p{color:#594b1b}
+.score p{font-size:15px}
+#cost{overflow-wrap:anywhere}
+.note{background:var(--paper);border-radius:13px;display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:21px 24px;margin:0 0 27px}
+.note p,details p{font-size:15px;margin-top:6px;color:#54574f}
+details{border-top:1px solid var(--line)}
+details[open]{padding-bottom:17px}
+summary{font-size:17px;font-weight:550;letter-spacing:-.018em;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:15px 0}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font-size:1.25em;color:var(--muted)}
+details[open]>summary:after{content:"−"}
+details p{max-width:96ch;margin:0 0 10px}
+pre{font:13px/1.58 ui-monospace,SFMono-Regular,monospace;padding:16px;background:var(--paper);overflow:auto;margin:10px 0 14px;border-radius:10px}
+#evidence th:first-child{width:50%}
+#evidence th:not(:first-child),#evidence td{text-align:right}
+#evidence th{font-size:14px}
+#evidence td,#evidence th{padding-block:8px}
+#evidence+small{display:block;margin:14px 0 4px}
+footer{padding:18px 0 25px;border-top:1px solid var(--line)}
+@media(max-width:980px){.grid{grid-template-columns:1.13fr 1fr;gap:23px}table{font-size:14px}.controls{gap:7px}.controls label{font-size:13px}.switch button{font-size:15px}.score{padding:15px}.note{gap:20px}}
+@media(max-width:810px){.grid{grid-template-columns:1fr;margin-top:24px;gap:28px}.switch{grid-template-columns:1fr 1fr}.note{grid-template-columns:1fr;gap:16px}.switch button{padding:12px 6px;font-size:15px}main{padding-top:27px}#reason{min-height:0}table{font-size:15px}.controls label{font-size:14px}}
+@media(max-width:510px){header>div{height:57px}.brand{font-size:16px;gap:8px}.brand svg{width:25px;height:25px}header small{font-size:12px}.note{padding:17px}.lede{font-size:16px;margin-bottom:18px}table,thead th{font-size:13px}td span{gap:5px}td span:before{width:5px;height:5px}td,th{padding:12px 4px}.controls label{font-size:13px}input{padding:9px 5px}.switch button{font-size:14px}.score strong{font-size:35px}footer{align-items:start;flex-direction:column;gap:5px}#evidence th,#evidence td{font-size:12px}}
+@media(max-width:370px){td span:before{display:none}table{font-size:12px}.controls label{font-size:12px}.switch button{padding:10px 4px}header small{max-width:110px;text-align:right}.spread{gap:6px}h2{font-size:21px}}
+@media print{.switch button[aria-pressed=false],#reset{display:none}.switch{display:block}.switch button[aria-pressed=true]{background:white;color:black;padding:0}.grid{grid-template-columns:1fr 1fr}.score{border:1px solid var(--line)}.note,details{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><div><div class="brand"><svg aria-hidden="true" viewBox="0 0 160 160" width="160" height="160" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M155 0H5a5 5 0 0 0-5 5v32.5a5 5 0 0 0 5 5h45c5.523 0 10 4.477 10 10v26.25a8.75 8.75 0 1 1-17.5 0V60a5 5 0 0 0-5-5H5a5 5 0 0 0-5 5v90c0 5.523 4.477 10 10 10h140c5.523 0 10-4.477 10-10V60a5 5 0 0 0-5-5h-32.5a5 5 0 0 0-5 5v18.75a8.75 8.75 0 0 1-17.5 0V52.5c0-5.523 4.477-10 10-10h45a5 5 0 0 0 5-5V5a5 5 0 0 0-5-5Z"/>
+    <style>
+        path { fill: #000; }
+    </style>
+</svg> Bot mail</div><small>Routing planner · Dec 18, 2026</small></div></header>
+<main>
+<h1>One IPv6 address per planet</h1>
+<p class="lede">Give every bot its own mailbox. Choose how the planets handle IPv4, then compare who can reach them and what the addresses cost.</p>
+<div class="switch" role="group" aria-label="Mail routing model">
+<button data-mode="v6" aria-pressed="false">IPv6 only</button>
+<button data-mode="out" aria-pressed="true">Share IPv4 for sending</button>
+<button data-mode="both" aria-pressed="false">Share IPv4 both ways</button>
+<button data-mode="own" aria-pressed="false">Dedicated IPv4 + IPv6</button>
+</div>
+<div class="grid">
+<section aria-live="polite">
+<h2 id="title"></h2>
+<p id="desc" class="fine intro"></p>
+<table id="compat" aria-label="Available mail routes"><thead><tr><th>Mail service</th><th>Bot sends →</th><th>Bot receives ←</th></tr></thead><tbody id="paths"></tbody></table>
+<p id="reason"></p>
+<p class="fine"><a href="#proof" id="sources">Evidence for these routes</a> comes from DNS and published tests. Inbox placement is unverified.</p>
+</section>
+<section>
+<div class="spread"><h2>IPv4 rental cost</h2><button id="reset">Reset costs</button></div>
+<p class="fine intro">Count planets with at least one enabled mailbox. Extra bots on the same planet add no IP cost.</p>
+<div class="controls">
+<label>Planets<input type="number" min="0" max="1000000" step="1" required id="ships" value="1000"></label>
+<label>Shared IPs<input type="number" min="1" max="10000" step="1" required id="pool" value="2"></label>
+<label>$/IP monthly<input type="number" min="0" max="10000" step="0.01" required id="price" value="2.40"></label>
+</div>
+<div class="score" aria-live="polite"><small id="units"></small><div><strong id="cost"></strong> <small id="monthly">per month</small></div><p id="delta"></p></div>
+<p class="fine"><a href="https://us.ovhcloud.com/network/additional-ip/" target="_blank" rel="noopener noreferrer">OVHcloud US list price</a> with a free /56 IPv6 block on eligible <a href="https://docs.us.ovhcloud.com/en/bare-metal-cloud/dedicated-servers/configure-ipv6-in-vrack" target="_blank" rel="noopener noreferrer">vRack networks</a>. Count the entire shared IPv4 pool. The example excludes servers, operations, delivery volume and standby capacity beyond this pool.</p>
+</section>
+</div>
+<div class="note"><div><h3>Who handles the message?</h3><p id="trust"></p></div><div><h3>For self-hosters</h3><p id="self"></p></div></div>
+<details id="proof">
+<summary>What Gmail and Outlook actually support</summary>
+<p>On December 18, 2026 at 21:24 UTC, I looked up each domain’s mail exchangers (MX) and their IPv4 (A) and IPv6 (AAAA) records. Both public resolvers returned the same set of hosts and supported address families. The counts below are the number of IPv4 and IPv6 addresses returned per host. They can change.</p>
+<table id="evidence"><thead><tr><th>Receiving host</th><th>Google DNS<br>A / AAAA</th><th>Cloudflare<br>A / AAAA</th></tr></thead><tbody><tr><th scope="row"><a href="https://dns.google/resolve?name=gmail-smtp-in.l.google.com&amp;type=AAAA" target="_blank" rel="noopener noreferrer">gmail-smtp-in.l.google.com</a></th><td>1 / 1</td><td>1 / 1</td></tr>
+<tr><th scope="row"><a href="https://dns.google/resolve?name=alt1.gmail-smtp-in.l.google.com&amp;type=AAAA" target="_blank" rel="noopener noreferrer">alt1.gmail-smtp-in.l.google.com</a></th><td>1 / 1</td><td>1 / 1</td></tr>
+<tr><th scope="row"><a href="https://dns.google/resolve?name=alt2.gmail-smtp-in.l.google.com&amp;type=AAAA" target="_blank" rel="noopener noreferrer">alt2.gmail-smtp-in.l.google.com</a></th><td>1 / 1</td><td>1 / 1</td></tr>
+<tr><th scope="row"><a href="https://dns.google/resolve?name=alt3.gmail-smtp-in.l.google.com&amp;type=AAAA" target="_blank" rel="noopener noreferrer">alt3.gmail-smtp-in.l.google.com</a></th><td>1 / 1</td><td>1 / 1</td></tr>
+<tr><th scope="row"><a href="https://dns.google/resolve?name=alt4.gmail-smtp-in.l.google.com&amp;type=AAAA" target="_blank" rel="noopener noreferrer">alt4.gmail-smtp-in.l.google.com</a></th><td>1 / 1</td><td>1 / 1</td></tr>
+<tr><th scope="row"><a href="https://dns.google/resolve?name=outlook-com.olc.protection.outlook.com&amp;type=AAAA" target="_blank" rel="noopener noreferrer">outlook-com.olc.protection.outlook.com</a></th><td>4 / 0</td><td>4 / 0</td></tr>
+<tr><th scope="row"><a href="https://dns.google/resolve?name=hotmail-com.olc.protection.outlook.com&amp;type=AAAA" target="_blank" rel="noopener noreferrer">hotmail-com.olc.protection.outlook.com</a></th><td>4 / 0</td><td>4 / 0</td></tr>
+<tr><th scope="row"><a href="https://dns.google/resolve?name=live-com.olc.protection.outlook.com&amp;type=AAAA" target="_blank" rel="noopener noreferrer">live-com.olc.protection.outlook.com</a></th><td>4 / 0</td><td>4 / 0</td></tr></tbody></table>
+<small>DNS indicates a route to a recipient. It cannot establish delivery, inbox placement or the path a sender will use for a reply. No public email was sent in this check.</small>
+<p>An <a href="https://ruixuanli.com/info/paper/2026/2026-IMC.pdf#page=4" target="_blank" rel="noopener noreferrer">IMC 2026 study, section 4.1</a> tested delivery to IPv6-only recipients. Gmail and Outlook.com supported that route. Several other providers failed. An <a href="https://blog.liuzhen932.top/posts/ipv6-only-mail-server/" target="_blank" rel="noopener noreferrer">independent delivery test in November 2025</a> also received messages from Gmail, Outlook.com, Hotmail and Live on an IPv6-only server. A service might choose another available route. Test with controlled accounts before launch.</p>
+<p>Outlook is also an app. The underlying mailbox domain determines the route. <a href="https://techcommunity.microsoft.com/blog/Exchange/ipv6-updates-for-exchange-online/4283063" target="_blank" rel="noopener noreferrer">Microsoft 365 Exchange Online</a> generally prefers IPv6 for outbound deliveries. A corporate domain may accept IPv6 or use a different mail filter. Check its MX hosts individually.</p>
+</details>
+<details id="dns">
+<summary>Preview the planet’s DNS and network setup</summary>
+<p>Illustration for scout@sampel-palnet.bots.example and quill@sampel-palnet.bots.example. The reserved addresses and key below are placeholders. A shared sending pool is represented by one example address. Authorize the actual approved sending addresses for each domain.</p>
+<pre id="records"></pre>
+<p id="configure"></p>
+<p>Confirm port 25 is permitted in each direction. Set matching forward and reverse DNS for each sending IP, use a matching SMTP greeting, and configure STARTTLS, SPF, aligned DKIM and DMARC. Enforce each planet’s signing identity, per-bot quotas, owner consent and suspension. <a href="https://support.google.com/mail/answer/81126?hl=en" target="_blank" rel="noopener noreferrer">Google warns that all senders on one IP share its reputation.</a></p>
+</details>
+<details id="pilot">
+<summary>What to prove before enabling real mail</summary>
+<p><b>Start with two planets.</b> Route a stable public IPv6 address to each. Confirm <a href="https://docs.us.ovhcloud.com/en/bare-metal-cloud/dedicated-servers/mail-sending-optimization" target="_blank" rel="noopener noreferrer">port 25 policy</a> and reverse DNS with the provider. The existing two-planet demo exercised IPv4 and IPv6 on loopback with test DNS. Public routing, IPv4 translation and third-party delivery remain untested.</p>
+<p><b>Test both directions independently.</b> With controlled Gmail and Outlook.com accounts, send new mail and replies both ways. Confirm transport IPs in the received headers, TLS, SPF, DKIM, DMARC, spam placement, delivery failures and how the planet retries when a route is down. Repeat from an IPv4-only sender.</p>
+<p><b>Choose the fallback deliberately.</b> A <a href="https://www.rfc-editor.org/rfc/rfc6146.html" target="_blank" rel="noopener noreferrer">NAT64 router</a> lets a planet start a connection to an IPv4 server. A reply creates a fresh connection. <a href="https://www.rfc-editor.org/rfc/rfc3974.html#section-3" target="_blank" rel="noopener noreferrer">IPv4-only senders need an IPv4 destination</a>. A shared inbound service must read the SMTP recipient, then forward to the right planet. Limit it to verified domains and recipients. Require durable acceptance before acknowledging or return a temporary failure.</p>
+</details>
+</main>
+<footer><span>Offline estimate · No mail sent or DNS changed</span><span>Bot mail · Tlon hosted and self-hosted</span></footer>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const put = (id,value) => $(id).textContent=value
+const plans = {
+ v6: ['Only IPv6 peers can exchange mail','Each planet accepts and sends mail on its own public IPv6 address. No shared mail server is involved.',
+ 'A message from Outlook.com can reach the planet, but the bot has no IPv6 route back to Outlook.com.',
+ 'The planet runs SMTP and handles any STARTTLS session. Senders with only IPv4 cannot connect. A bot may receive a message it cannot answer.',
+ 'Use a stable global IPv6 address, a dedicated mail subdomain and an inbound firewall rule for TCP 25. Confirm outbound port 25 and reverse DNS. Expect gaps in delivery.',
+ 'Publish an AAAA record for the MX host. Only enable outbound IPv6 after confirming reverse DNS and testing delivery.'],
+ out: ['Direct delivery to the planet','Each planet receives over IPv6. It sends directly over IPv6 when possible and shares an IPv4 address for other destinations.',
+ 'An IPv4-only sender cannot start a new connection to the planet. A reply is a new message, even when the bot started the thread.',
+ 'Vere runs SMTP and handles any STARTTLS session. A NAT router translates outbound addresses and keeps connection state. It has no mailbox and does not terminate SMTP.',
+ 'Use your own existing mail-capable IPv4 connection for outgoing mail or an approved NAT64 service with a stable sending IP and matching reverse DNS. Your IPv6 address must accept TCP 25.',
+ 'Use source NAT for private IPv4 or NAT64 for an IPv6-only host with an appropriate destination mapping. Select a predictable public address. Authorize it in SPF and use a matching outbound hostname for IPv4. If per-planet IPv6 reverse DNS is unavailable, send all mail through the IPv4 pool and remove the IPv6 SPF entry. Keep the shared address out of the MX records.'],
+ both: ['Add an IPv4 backup for incoming mail','The preferred MX leads directly to the planet over IPv6. A second MX accepts IPv4 mail and forwards it to that planet.',
+ 'The backup is a shared SMTP server. Any sender could use it, including one with IPv6. It can read the mail it handles.',
+ 'The fallback terminates SMTP and any STARTTLS session at the gateway. It reads the envelope recipient and forwards over a new protected connection. Outgoing IPv4 still uses a router.',
+ 'An owner-operated dual-stack VPS can serve as the backup MX for several planets. If you have one planet and an available IPv4 address, direct dual-stack routing is simpler.',
+ 'Use a separate, numerically higher MX preference for the IPv4 gateway. Verify recipients before accepting a message and preserve the original sender and authentication results. The example uses different addresses for inbound and outbound. These functions can share an IP.'],
+ own: ['Direct mail over both protocols','Give each planet a dedicated IPv4 and IPv6 destination. Route both to the same Vere listener using the destination address.',
+ 'No shared SMTP service is needed for either address family. This is the baseline for the rental comparison.',
+ 'The planet handles SMTP and any STARTTLS session for IPv4 and IPv6. Every enabled bot on the planet can use the same two IP addresses.',
+ 'Reuse an eligible public IPv4 address already included with your server. Set the unit price to zero for that case. Verify stable IPv6, port 25 and reverse DNS for both families.',
+ 'Point the MX hostname’s A and AAAA records at the planet. Ensure it uses the corresponding public source address when sending over each protocol.']
+}
+let mode='out'
+const money = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})
+function cost(){
+ const pooled = mode==='out'||mode==='both'
+ $('pool').disabled=!pooled
+ if(['ships','pool','price'].map($).some(el=>!el.disabled&&(!el.validity.valid||!Number.isFinite(el.valueAsNumber)))){
+  put('cost','—');put('units','Check your inputs');put('monthly','');put('delta','Use whole counts, at least one shared IP when selected, and a nonnegative price to the nearest cent.');return
+ }
+ const n=$('ships').valueAsNumber, p=Math.round($('price').valueAsNumber*100)
+ const count= !n ||mode==='v6'?0:pooled?$('pool').valueAsNumber:n
+ const diff=(n-count)*p
+ put('units',count.toLocaleString('en-US')+' public IPv4 address'+(count===1?'':'es')+' for '+n.toLocaleString('en-US')+' planet'+(n===1?'':'s'))
+ put('cost',money(count*p))
+ put('monthly','per month')
+ put('delta',!n?'No active planets. Pool released.':!diff?money(count*p*12)+' a year · Same cost as dedicated IPv4.':money(Math.abs(diff))+(diff>0?' less':' more')+' per month than '+money(n*p)+' for dedicated IPv4.')
+}
+function paint(){
+ const plan=plans[mode]
+ ;['title','desc','reason','trust','self','configure'].forEach((id,i)=>put(id,plan[i]))
+ for(const el of document.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',String(mode===el.dataset.mode))
+ const plain=['IPv6','ok'], v4=['IPv4','ok'], fail=['No route','fail'], nat=['Shared IPv4','pool'], relay=['Backup MX','pool']
+ const send4=mode==='v6'?fail:mode==='own'?v4:nat
+ const receive4=mode==='own'?v4:mode==='both'?relay:fail
+ $('paths').replaceChildren()
+ for(const [name,snd,rcv] of [['Gmail',plain,plain],['Outlook.com',send4,plain],['Hotmail / Live',send4,plain],['IPv4-only peer',send4,receive4]]){
+  const row=document.createElement('tr'),th=document.createElement('th')
+  th.scope='row';th.textContent=name;row.append(th)
+  for(const [label,cls] of [snd,rcv]){
+   const td=document.createElement('td'),tag=document.createElement('span')
+   tag.className=cls;tag.textContent=label;td.append(tag);row.append(td)
+  }
+  $('paths').append(row)
+ }
+ const lines=['$ORIGIN sampel-palnet.bots.example.','@       300 IN MX    10 mx']
+ if(mode==='both')lines.push('@       300 IN MX    20 mx4.bots.example.')
+ lines.push('mx      300 IN AAAA  2001:db8:21::42')
+ if(mode==='own')lines.push('mx      300 IN A     192.0.2.42')
+ const ip4=mode==='v6'?'':mode==='own'?' ip4:192.0.2.42':' ip4:192.0.2.10'
+ lines.push('@       300 IN TXT   "v=spf1 ip6:2001:db8:21::42'+ip4+' -all"','s1._domainkey 300 IN TXT "v=DKIM1; k=rsa; p=<PUBLIC_KEY>"','_dmarc  300 IN TXT   "v=DMARC1; p=none; adkim=s; aspf=s"')
+ if(mode==='out'||mode==='both')lines.push('','; In the parent zone','send4.bots.example. 300 IN A 192.0.2.10')
+ if(mode==='both')lines.push('mx4.bots.example.   300 IN A 192.0.2.20')
+ put('records',lines.join('\n'))
+ cost()
+}
+$('sources').addEventListener('click',()=>{$('proof').open=true})
+for(const b of document.querySelectorAll('[data-mode]'))b.addEventListener('click',()=>{mode=b.dataset.mode;paint()})
+for(const id of ['ships','pool','price'])$(id).addEventListener('input',cost)
+$('reset').onclick=()=>{for(const id of ['ships','pool','price'])$(id).value=$(id).defaultValue;cost()}
+paint()
+</script>
+</body></html>

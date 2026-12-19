@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>Bot mail · Local test on ~sampel-palnet</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f5f2;--paper:#fefefb;--ink:#1b2229;--muted:#58616b;--rule:#dfe2e1;--soft:#eef0ec;--blue:#195591;--select:#e6f0fb;--good:#28674a;--warm:#8a5208;--hover:#f0f2f2}
+@media(prefers-color-scheme:dark){:root{--ink:#eeede9;--muted:#b3b9c1;--bg:#16191b;--paper:#1e2125;--rule:#373d42;--soft:#32383b;--select:#213c56;--blue:#9bcaff;--good:#86d4b3;--warm:#edbd77;--hover:#2c3036}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Avenir Next","Segoe UI","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1112px;margin:0 auto;padding:clamp(22px,5vh,58px) 32px 36px}
+.mast,.alias,.way,.sender,.botid,.brand,.sender div span{display:flex;align-items:center}
+.mast{justify-content:space-between;margin:0 1px 24px;gap:16px}
+.brand{gap:13px}
+.brand svg{color:var(--blue);flex:none}
+h1,h2,p{margin:0}
+h1{letter-spacing:-1.4px;font-size:32px;font-weight:600}
+.botid{gap:10px;color:var(--muted);font-size:14px}
+.botid b{font-weight:600;color:var(--ink)}
+.reader{background:var(--paper);display:grid;grid-template-columns:minmax(265px,30%) 1fr;border:1px solid var(--rule);border-radius:15px;min-height:500px;overflow:hidden}
+nav{padding:30px 15px 28px;border-right:1px solid var(--rule)}
+.alias{gap:9px;margin:2px 12px 10px}
+.alias:not(:first-child){margin-top:28px}
+.alias span,.sub,.sender div span{font-size:13px;color:var(--muted)}
+.alias b,.sender b{font-weight:600}
+label{display:block;position:relative;cursor:pointer}
+label+label{margin-top:4px}
+input{position:absolute;opacity:0;width:1px;height:1px}
+.entry{display:block;padding:14px 12px;border-radius:9px}
+.en{display:block;font-weight:500;letter-spacing:-.15px;font-size:16px}
+.sub{display:block;margin-top:3px}
+input:focus-visible+.entry,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+label:hover .entry{background:var(--hover)}
+input:checked+.entry{background:var(--select)}
+input:checked+.entry .en,input:checked+.entry .sub{color:var(--blue)}
+article{display:none;padding:34px clamp(24px,4.3vw,54px) 22px;min-width:0}
+.reader:has(#msg0:checked) #panel0{display:block}.reader:has(#msg1:checked) #panel1{display:block}.reader:has(#msg2:checked) #panel2{display:block}
+.way{gap:8px;color:var(--muted);font-size:13px}
+.way b{color:var(--ink);font-weight:600}
+.way span{opacity:.7}
+h2{font:normal clamp(31px,3.8vw,44px)/1.17 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;letter-spacing:-1.3px;margin:5px 0 24px;text-wrap:balance}
+.letter{border-top:1px solid var(--rule);padding:21px 0 24px}
+.sender{gap:12px}
+.sender div{min-width:0}
+.sender div span{gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+.sender i{font-size:18px;width:38px;height:38px;display:grid;place-items:center;background:var(--soft);font-family:Georgia,serif;border-radius:50%;flex:none}
+.sender .bot{color:var(--blue);background:var(--select);border-radius:11px;font-style:normal}
+.tag{margin-left:auto;font-size:13px;font-weight:600;color:var(--good);white-space:nowrap}
+.tag.amber{color:var(--warm)}
+.letter p{font-size:17px;line-height:1.54;letter-spacing:-.2px;margin:13px 0 0 50px;text-wrap:pretty}
+aside{color:var(--muted);font-size:14px;line-height:1.55;padding:14px 0;border-top:1px solid var(--rule)}
+details{font-size:14px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:600;color:var(--blue);list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';margin-left:auto;font-size:19px;font-weight:400;line-height:1}
+details[open]>summary:after{content:'−'}
+details p{margin:6px 0 16px;font-size:14px}
+dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;color:var(--muted);font-size:13px}
+dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+footer{margin:18px 3px 0;display:grid;grid-template-columns:1fr;gap:14px;color:var(--muted);font-size:14px}
+footer p{max-width:80ch;text-wrap:pretty}
+footer b{font-weight:600;color:var(--ink)}
+footer details{border-top:1px solid var(--rule)}
+footer summary{color:var(--ink);min-height:54px}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:19px 158px 1fr;gap:9px;padding:12px 0;border-top:1px solid var(--rule)}
+li:before{content:'✓';color:var(--good);font-weight:bold}
+@media(max-width:760px){
+main{max-width:610px;padding:18px 14px 28px}
+.mast{margin:0 4px 14px}.brand{gap:8px}h1{font-size:26px;letter-spacing:-1px}.brand svg{width:30px}
+.botid{display:block;font-size:12px;text-align:right}.botid b{display:block}
+.reader{display:block;border-radius:12px;min-height:0}
+nav{border:0;border-bottom:1px solid var(--rule);padding:9px 10px 12px}
+.alias{margin:4px 9px 2px;font-size:14px}.alias:not(:first-child){margin-top:10px}.alias span{font-size:12px}
+.entry{padding:6px 9px;min-height:44px;display:flex;align-items:center;gap:10px;justify-content:space-between}
+.en{font-size:14px;font-weight:600}.sub{margin:0;font-size:12px;text-align:right;max-width:46%;line-height:1.32}
+label+label{margin-top:0}article{padding:20px 19px 12px}
+h2{margin:3px 0 15px;letter-spacing:-.9px}.letter{padding:15px 0 17px}.letter p{margin:10px 0 0;font-size:16px}
+.sender{gap:9px}.sender i{width:33px;height:33px}.sender div span{font-size:12px;gap:3px}.tag{font-size:12px}
+aside,footer{font-size:13px}li{grid-template-columns:15px 1fr;row-gap:3px}li span{grid-column:2}dl{grid-template-columns:1fr;gap:2px}dd{margin:0 0 8px}
+}
+@media print{main{padding:0}.reader{display:block;border:none}article{display:block;break-inside:avoid;padding:20px 0}nav{display:none}details:not([open]){display:none}}
+</style>
+<main>
+<div class="mast"><div class="brand"><svg aria-hidden="true" width="39" height="35" viewBox="0 0 40 36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><g transform="rotate(-10 20 19)"><rect x="4" y="7" width="32" height="23" rx="3"/><path d="m4 10 14 10q2 1.7 4 0L36 10M5 28l10-10m20 10L25 18"/></g></svg><h1>Bot mail</h1></div><div class="botid"><b>~sampel-palnet</b> Local test · Dec 18, 2026</div></div>
+<div class="reader"><nav aria-label="Three test emails"><div class="alias"><b>Scout</b><span>scout@planet.test</span></div><label><input type="radio" name="message" aria-label="Scout, Oak samples, from Alex, Replied locally" id="msg0" checked><span class="entry"><span class="en">Oak samples</span><span class="sub">Alex<span aria-hidden="true"> · </span>Replied locally</span></span></label><label><input type="radio" name="message" aria-label="Scout, Studio hours, from Alex, Received after restart" id="msg1" ><span class="entry"><span class="en">Studio hours</span><span class="sub">Alex<span aria-hidden="true"> · </span>Received after restart</span></span></label><div class="alias"><b>Quill</b><span>quill@planet.test</span></div><label><input type="radio" name="message" aria-label="Quill, Proofs for the ferry story, from Sam, Draft for review" id="msg2" ><span class="entry"><span class="en">Proofs for the ferry story</span><span class="sub">Sam<span aria-hidden="true"> · </span>Draft for review</span></span></label></nav><article id="panel0" aria-label="Oak samples">
+    <header><div class="way"><b>Scout</b> <span>/</span> Replied locally</div>
+    <h2>Oak samples</h2></header>
+    <section class="letter"><div class="sender"><i>A</i><div><b>Alex</b><span>alex@studio.test <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M8 3l5 5-5 5"/></svg> Scout</span></div></div>
+    <p>The oak samples are ready. Is Thursday at 2 pm possible?</p></section><section class="letter reply"><div class="sender"><i class="bot">S</i><div><b>Scout</b><span>scout@planet.test <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M8 3l5 5-5 5"/></svg> Alex</span></div><strong class="tag ">Local copy</strong></div><p>Thanks, Alex. Could you hold the oak samples until Thursday at 2 pm?</p></section><aside>The test approved this exact reply. The local receiver accepted it once.</aside><details><summary>Delivery details</summary><p>The To header said Quill. The SMTP envelope addressed Scout, so only Scout got the message.</p><dl><dt>Envelope recipient</dt><dd>scout@planet.test</dd><dt>To header</dt><dd>quill@planet.test</dd><dt>Message-ID</dt><dd>&lt;shared-id@fixture.test&gt;</dd><dt>Relay delivery ID</dt><dd>8aef644b18ebd34ac58b</dd><dt>Reply from</dt><dd>scout@planet.test</dd><dt>Reply to</dt><dd>alex@studio.test</dd><dt>In-Reply-To</dt><dd>&lt;shared-id@fixture.test&gt;</dd><dt>References</dt><dd>&lt;shared-id@fixture.test&gt;</dd><dt>Reply Message-ID</dt><dd>&lt;8aef644b18ebd34ac58b@planet.test&gt;</dd><dt>Harness effect</dt><dd>0v7.nr2qk.i6rfm.oadtr.to23u.36ff7</dd></dl></details></article><article id="panel1" aria-label="Studio hours">
+    <header><div class="way"><b>Scout</b> <span>/</span> Received after restart</div>
+    <h2>Studio hours</h2></header>
+    <section class="letter"><div class="sender"><i>A</i><div><b>Alex</b><span>alex@studio.test <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M8 3l5 5-5 5"/></svg> Scout</span></div></div>
+    <p>We will be open until 6 pm that day.</p></section><aside>The relay kept this message while the planet was offline. It arrived after restart and stayed in the inbox.</aside><details><summary>Delivery details</summary><p>The relay assigned an ID before the planet came back online. The planet recognized a second delivery with that ID as a retry.</p><dl><dt>Envelope recipient</dt><dd>scout@planet.test</dd><dt>To header</dt><dd>scout@planet.test</dd><dt>Message-ID</dt><dd>&lt;hours@studio.test&gt;</dd><dt>Relay delivery ID</dt><dd>7fc45279b80792c93bdb</dd></dl></details></article><article id="panel2" aria-label="Proofs for the ferry story">
+    <header><div class="way"><b>Quill</b> <span>/</span> Draft for review</div>
+    <h2>Proofs for the ferry story</h2></header>
+    <section class="letter"><div class="sender"><i>S</i><div><b>Sam</b><span>sam@journal.test <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M8 3l5 5-5 5"/></svg> Quill</span></div></div>
+    <p>Could you review the ferry proofs before Friday?</p></section><section class="letter reply"><div class="sender"><i class="bot">Q</i><div><b>Quill</b><span>quill@planet.test <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M8 3l5 5-5 5"/></svg> Sam</span></div><strong class="tag amber">Draft</strong></div><p>Thanks, Sam. I have the ferry proofs and will check the deadline.</p></section><aside>This draft never received approval. The local receiver got no message from Quill.</aside><details><summary>Delivery details</summary><p>This message shared a Message-ID with Scout’s oak samples email. The planet kept each delivery in its own mailbox.</p><dl><dt>Envelope recipient</dt><dd>quill@planet.test</dd><dt>To header</dt><dd>quill@planet.test</dd><dt>Message-ID</dt><dd>&lt;shared-id@fixture.test&gt;</dd><dt>Relay delivery ID</dt><dd>6ea85140ce3069d7342d</dd><dt>Harness effect</dt><dd>0v6.hhjhm.8833n.2pfa2.ofeh5.rhags</dd></dl></details></article></div>
+<footer><p><b>Read-only test.</b> The mailbox and Harness ran on a fake Urbit planet. A script supplied the draft text and simulated approval. The test sent no email over the Internet.</p>
+<details><summary>What the test verified</summary><ul><li><b>Inbox routing</b><span>The receiver accepted two messages with the same visible To address and Message-ID. Each went to its own envelope recipient.</span></li><li><b>Separate sessions</b><span>The local model saw only the intended sample in each request. Repeating the requests produced two calls in total. Both sessions had empty tool grants.</span></li><li><b>Exact approval</b><span>The planet refused changes to the recipient, subject, body, parent message and Harness effect.</span></li><li><b>Revoked access</b><span>Disabling Scout blocked model access before routing. Disabling it again after approval stopped a send until the test restored access.</span></li><li><b>Offline recovery</b><span>The planet kept both drafts through one restart. The relay held the third email on disk and the planet stored it once.</span></li><li><b>Delivery receipt</b><span>The local SMTP receiver captured one threaded reply. A second restart preserved its receipt and Quill’s pending draft.</span></li></ul></details></footer>
+</main>
+</html>

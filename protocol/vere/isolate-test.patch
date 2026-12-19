@@ -1,0 +1,33 @@
+diff --git a/pkg/vere/io/ames.c b/pkg/vere/io/ames.c
+--- a/pkg/vere/io/ames.c
++++ b/pkg/vere/io/ames.c
+@@ -2352,7 +2352,9 @@
+     u3z(our);
+ 
+ #ifndef U3_OS_windows
+-    mdns_init(por_s, !sam_u->pir_u->fak_o, our_s, _ames_put_dear, (void *)sam_u);
++    if ( c3n == sam_u->pir_u->fak_o || !getenv("URBIT_NO_MDNS") ) {
++      mdns_init(por_s, !sam_u->pir_u->fak_o, our_s, _ames_put_dear, (void *)sam_u);
++    }
+ 
+     if ( c3n == sam_u->pir_u->fak_o ) {
+       uv_timer_start(&sam_u->nat_u.tim_u, natpmp_init, 0, 0);
+diff --git a/pkg/vere/io/cttp.c b/pkg/vere/io/cttp.c
+--- a/pkg/vere/io/cttp.c
++++ b/pkg/vere/io/cttp.c
+@@ -1022,7 +1022,14 @@
+       ret_o = c3n;
+     }
+     else if ( (ceq_u = _cttp_creq_new(ctp_u, num_l, u3k(req))) ) {
+-      _cttp_creq_start(ceq_u);
++      // Optional fake-ship test isolation. Keep boot-time glob fetches local.
++      if ( c3y == ctp_u->car_u.pir_u->fak_o && getenv("URBIT_SMTP_LAB_ISOLATE") &&
++           (!ceq_u->ipf_c || strcmp("127.0.0.1", ceq_u->ipf_c)) ) {
++        _cttp_creq_fail(ceq_u, "lab: only numeric loopback allowed");
++      }
++      else {
++        _cttp_creq_start(ceq_u);
++      }
+       ret_o = c3y;
+     }
+     else {

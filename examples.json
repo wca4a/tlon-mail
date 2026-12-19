@@ -1,0 +1,135 @@
+{
+  "labels": {
+    "will": "Will",
+    "scout": "Scout",
+    "quill": "Quill",
+    "maya": "Maya Chen",
+    "eli": "Eli Park",
+    "studio": "North Studio",
+    "notes": "Field Notes",
+    "fern": "Fern & Co.",
+    "orders": "Orders",
+    "jo": "Jo Rivera"
+  },
+  "hosted": [
+    [
+      "will",
+      "human",
+      "review"
+    ],
+    [
+      "scout",
+      "bot",
+      "review"
+    ],
+    [
+      "quill",
+      "bot",
+      "receive"
+    ]
+  ],
+  "garden": [
+    [
+      "maya",
+      "human",
+      "review"
+    ],
+    [
+      "orders",
+      "bot",
+      "review"
+    ],
+    [
+      "eli",
+      "human",
+      "review"
+    ],
+    [
+      "studio",
+      "human",
+      "receive"
+    ],
+    [
+      "notes",
+      "human",
+      "receive"
+    ],
+    [
+      "fern",
+      "human",
+      "receive"
+    ],
+    [
+      "jo",
+      "human",
+      "review"
+    ]
+  ],
+  "mail": [
+    [
+      "scout",
+      "maya",
+      "Print run for the field guide",
+      "Hi Will,\n\nThe new proofs look great. We have enough of the warm white stock for 250 copies, with the forest green cover we sampled last week.\n\nCan you confirm the quantity by Thursday? I can hold the press slot until noon.\n\nThanks,\nMaya",
+      10,
+      false
+    ],
+    [
+      "will",
+      "eli",
+      "A walk on Saturday?",
+      "I was thinking we could take the path by the reservoir and stop for coffee on the way back. Are you free around nine?\n\nEli",
+      36,
+      true
+    ],
+    [
+      "quill",
+      "notes",
+      "A map of the winter sky",
+      "A short guide to the constellations visible between dusk and midnight. Start with the belt of Orion, then follow it southeast to Sirius.\n\nThis week’s field note is about finding your bearings after dark.",
+      101,
+      true
+    ],
+    [
+      "scout",
+      "fern",
+      "Your order is on its way",
+      "Hi Scout,\n\nThe samples left the studio this morning. Your order includes five cover stocks and a small pack of color swatches. The package should arrive before Friday.\n\nOrder FG-2941",
+      225,
+      false
+    ],
+    [
+      "will",
+      "jo",
+      "Studio keys",
+      "I’ll leave the spare set at the front desk. The side door is being repaired, so use the entrance on Main Street for now.\n\nJo",
+      1480,
+      false
+    ],
+    [
+      "scout",
+      "studio",
+      "Revised estimate for December",
+      "The revised estimate includes the additional proof and delivery to the studio. The total is $480. Please let us know if you need a breakdown.",
+      1690,
+      true
+    ],
+    [
+      "quill",
+      "notes",
+      "Five independent bookshops",
+      "A neighborhood guide to shelves worth browsing, from little art book stores to secondhand shops with handwritten recommendations.",
+      3040,
+      false
+    ],
+    [
+      "will",
+      "maya",
+      "Winter hours",
+      "We’ll be on a shorter schedule over the break. Pickup is open Monday through Thursday from 10 a.m. to 3 p.m.\n\nMaya",
+      4510,
+      false
+    ]
+  ],
+  "reply": "Hi Maya,\n\nPlease go ahead with 250 copies on the warm white stock with the forest green cover. Thanks for holding the press slot.\n\nWill"
+}

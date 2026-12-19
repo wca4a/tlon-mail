@@ -1,0 +1,890 @@
+diff --git a/packages/app/lib/featureFlags.ts b/packages/app/lib/featureFlags.ts
+--- a/packages/app/lib/featureFlags.ts
++++ b/packages/app/lib/featureFlags.ts
+@@ -6,6 +6,12 @@
+ 
+ // Add new feature flags here:
+ export const featureMeta = {
++  planetMailLab: {
++    default: false,
++    label: 'Local planet mail',
++    description: 'Open a private test mailbox from Settings on this device.',
++    onlyTlon: false,
++  },
+   markdownNotebooks: {
+     default: false,
+     label: 'Markdown notebooks',
+diff --git a/packages/app/navigation/types.ts b/packages/app/navigation/types.ts
+--- a/packages/app/navigation/types.ts
++++ b/packages/app/navigation/types.ts
+@@ -129,6 +129,7 @@
+   FeatureFlags: undefined;
+   ManageAccount: undefined;
+   BotSettings: undefined;
++  PlanetMail: undefined;
+   SecureVault: undefined;
+   BotMcpSettings: { providerId?: string } | undefined;
+   BotModelSettings: { mode: 'default' | 'fallbacks' };
+@@ -312,6 +313,7 @@
+   | 'FeatureFlags'
+   | 'ManageAccount'
+   | 'BotSettings'
++  | 'PlanetMail'
+   | 'SecureVault'
+   | 'BotMcpSettings'
+   | 'BotModelSettings'
+diff --git a/packages/app/navigation/linking.ts b/packages/app/navigation/linking.ts
+--- a/packages/app/navigation/linking.ts
++++ b/packages/app/navigation/linking.ts
+@@ -134,6 +134,7 @@
+               },
+             },
+           },
++          PlanetMail: 'settings/planet-mail',
+           SecureVault: 'settings/secure-vault',
+           AppSettings: 'app-settings',
+           FeatureFlags: 'feature-flags',
+@@ -270,6 +271,7 @@
+             path: 'settings',
+             screens: {
+               SettingsEmpty: '',
++              PlanetMail: 'planet-mail',
+               SecureVault: 'secure-vault',
+             },
+           },
+diff --git a/packages/app/navigation/RootStack.tsx b/packages/app/navigation/RootStack.tsx
+--- a/packages/app/navigation/RootStack.tsx
++++ b/packages/app/navigation/RootStack.tsx
+@@ -17,6 +17,7 @@
+ import { ScheduledTaskRunScreen } from '../features/automations/ScheduledTaskRunScreen';
+ import { ScheduledTaskRunsScreen } from '../features/automations/ScheduledTaskRunsScreen';
+ import { ScheduledTasksScreen } from '../features/automations/ScheduledTasksScreen';
++import { PlanetMailScreen } from '../features/mail/PlanetMailScreen';
+ import { AppInfoScreen } from '../features/settings/AppInfoScreen';
+ import { BlockedUsersScreen } from '../features/settings/BlockedUsersScreen';
+ import { BotApiKeySettingsScreen } from '../features/settings/BotApiKeySettingsScreen';
+@@ -289,6 +290,11 @@
+         options={nativeHeaderScreenOptions}
+       />
+       <Root.Screen
++        name="PlanetMail"
++        component={PlanetMailScreen}
++        options={{ headerShown: false }}
++      />
++      <Root.Screen
+         name="Theme"
+         component={ThemeScreen}
+         options={nativeHeaderScreenOptions}
+diff --git a/packages/app/navigation/desktop/SettingsNavigator.tsx b/packages/app/navigation/desktop/SettingsNavigator.tsx
+--- a/packages/app/navigation/desktop/SettingsNavigator.tsx
++++ b/packages/app/navigation/desktop/SettingsNavigator.tsx
+@@ -13,6 +13,7 @@
+ import { ScheduledTaskRunScreen } from '../../features/automations/ScheduledTaskRunScreen';
+ import { ScheduledTaskRunsScreen } from '../../features/automations/ScheduledTaskRunsScreen';
+ import { ScheduledTasksScreen } from '../../features/automations/ScheduledTasksScreen';
++import { PlanetMailScreen } from '../../features/mail/PlanetMailScreen';
+ import { AppInfoScreen } from '../../features/settings/AppInfoScreen';
+ import { BlockedUsersScreen } from '../../features/settings/BlockedUsersScreen';
+ import { BotApiKeySettingsScreen } from '../../features/settings/BotApiKeySettingsScreen';
+@@ -39,6 +40,7 @@
+ import { SettingsEmptyState } from '../../features/top/DesktopEmptyStates';
+ import { useSettingsRowLabels } from '../../features/settings/useSettingsRowLabels';
+ import { useSettingsUsageLabels } from '../../features/settings/useSettingsUsageLabels';
++import { useFeatureFlag } from '../../lib/featureFlags';
+ import { useCurrentUserId } from '../../hooks/useCurrentUser';
+ import { useHandleLogout } from '../../hooks/useHandleLogout';
+ import { useResetDb } from '../../hooks/useResetDb';
+@@ -103,6 +105,11 @@
+     navigate('WompWomp');
+   }, [navigate]);
+ 
++  const [mailEnabled] = useFeatureFlag('planetMailLab');
++  const onMailPressed = useCallback(() => {
++    navigate('PlanetMail');
++  }, [navigate]);
++
+   const onThemePressed = useCallback(() => {
+     navigate('Theme');
+   }, [navigate]);
+@@ -128,6 +135,7 @@
+       scheduledTaskCount={scheduledTasks.count}
+       onPromptFilesPressed={onPromptFilesPressed}
+       onExperimentalFeaturesPressed={onExperimentalFeaturesPressed}
++      onMailPressed={mailEnabled ? onMailPressed : undefined}
+       onThemePressed={onThemePressed}
+       onPrivacyPressed={onPrivacyPressed}
+       focusedRouteName={focusedRoute.name}
+@@ -165,6 +173,7 @@
+         name="SettingsEmpty"
+         component={EmptySettingsScreen}
+       />
++      <SettingsDrawer.Screen name="PlanetMail" component={PlanetMailScreen} />
+       <SettingsDrawer.Screen name="Theme" component={ThemeScreen} />
+       <SettingsDrawer.Screen name="AppInfo" component={AppInfoScreen} />
+       <SettingsDrawer.Screen
+diff --git a/packages/app/features/settings/SettingsScreen.tsx b/packages/app/features/settings/SettingsScreen.tsx
+--- a/packages/app/features/settings/SettingsScreen.tsx
++++ b/packages/app/features/settings/SettingsScreen.tsx
+@@ -10,6 +10,7 @@
+ import { ComponentProps, useCallback, useEffect, useState } from 'react';
+ import { Platform } from 'react-native';
+ 
++import { useFeatureFlag } from '../../lib/featureFlags';
+ import { useCurrentUserId } from '../../hooks/useCurrentUser';
+ import { useHandleLogout } from '../../hooks/useHandleLogout';
+ import { useResetDb } from '../../hooks/useResetDb';
+@@ -110,6 +111,11 @@
+     navigationRef.current.navigate('WompWomp');
+   }, [navigationRef]);
+ 
++  const [mailEnabled] = useFeatureFlag('planetMailLab');
++  const onMailPressed = useCallback(() => {
++    navigationRef.current.navigate('PlanetMail');
++  }, [navigationRef]);
++
+   const onThemePressed = useCallback(() => {
+     navigationRef.current.navigate('Theme');
+   }, [navigationRef]);
+@@ -166,6 +172,7 @@
+     scheduledTaskCount: scheduledTasks.count,
+     onPromptFilesPressed,
+     onExperimentalFeaturesPressed,
++    onMailPressed: mailEnabled ? onMailPressed : undefined,
+     onThemePressed,
+     onPrivacyPressed,
+     onProfilePressed,
+diff --git a/packages/app/ui/components/SettingsScreenView.tsx b/packages/app/ui/components/SettingsScreenView.tsx
+--- a/packages/app/ui/components/SettingsScreenView.tsx
++++ b/packages/app/ui/components/SettingsScreenView.tsx
+@@ -40,6 +40,7 @@
+    * card is not shown.
+    */
+   onPromptFilesPressed?: () => void;
++  onMailPressed?: () => void;
+   onThemePressed?: () => void;
+   onLogoutPressed?: () => void;
+   onSendBugReportPressed?: () => void;
+@@ -298,6 +299,16 @@
+       },
+     ];
+ 
++    if (props.onMailPressed) {
++      preferenceRows.push({
++        key: 'planet-mail',
++        title: 'Mail',
++        leading: { kind: 'icon', icon: 'Mail' },
++        onPress: props.onMailPressed,
++        isFocused: focusedRouteName === 'PlanetMail',
++      });
++    }
++
+     const aboutRows: SettingsRowModel[] = [
+       {
+         key: 'app-info',
+@@ -389,6 +400,7 @@
+     props.onProfileLongPressed,
+     props.onProfilePressed,
+     props.onSendBugReportPressed,
++    props.onMailPressed,
+     props.onThemePressed,
+     props.onWebAppPressed,
+     props.storageLabel,
+diff --git a/packages/app/features/mail/PlanetMailScreen.tsx b/packages/app/features/mail/PlanetMailScreen.tsx
+new file mode 100644
+--- /dev/null
++++ b/packages/app/features/mail/PlanetMailScreen.tsx
+@@ -0,0 +1,37 @@
++import { useIsFocused, useNavigation } from '@react-navigation/native';
++import { useCallback } from 'react';
++import { Pressable, Text, View } from 'react-native';
++import { SafeAreaView } from 'react-native-safe-area-context';
++
++import { useCurrentUserId } from '../../hooks/useCurrentUser';
++import { useFeatureFlag } from '../../lib/featureFlags';
++import { PlanetMailView } from './PlanetMailView';
++
++// The lab link is entered locally and is never part of the navigation state.
++// Leaving this screen or switching Tlon accounts drops the in-memory session.
++export function PlanetMailScreen() {
++  const [enabled] = useFeatureFlag('planetMailLab');
++  const navigation = useNavigation();
++  const focused = useIsFocused();
++  const user = useCurrentUserId();
++  const back = useCallback(() => navigation.goBack(), [navigation]);
++  if (!focused) return null;
++  return (
++    <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }}>
++      {enabled ? (
++        <PlanetMailView key={user} onBack={back} />
++      ) : (
++        <View style={{ padding: 24 }}>
++          <Text>Enable Local planet mail in Experimental features.</Text>
++          <Pressable
++            accessibilityRole="button"
++            onPress={back}
++            style={{ paddingVertical: 12 }}
++          >
++            <Text>Back</Text>
++          </Pressable>
++        </View>
++      )}
++    </SafeAreaView>
++  );
++}
+diff --git a/packages/app/features/mail/PlanetMailView.tsx b/packages/app/features/mail/PlanetMailView.tsx
+new file mode 100644
+--- /dev/null
++++ b/packages/app/features/mail/PlanetMailView.tsx
+@@ -0,0 +1,494 @@
++import { useState } from 'react';
++import {
++  Pressable,
++  ScrollView,
++  StyleSheet,
++  Text,
++  TextInput,
++  View,
++} from 'react-native';
++
++import { type Draft, type Letter, useLocalMail } from './useLocalMail';
++
++type Folder = 'Inbox' | 'Drafts' | 'Sent' | 'Archive';
++const folders: Folder[] = ['Inbox', 'Drafts', 'Sent', 'Archive'];
++const money = (c: number) => '$' + (c / 100).toFixed(2);
++const belongs = (row: Letter, folder: Folder) => {
++  if (row.archived) return folder === 'Archive';
++  if (row.stage === 'inbox') return folder === 'Inbox';
++  if (row.stage === 'review') return folder === 'Drafts';
++  return folder === 'Sent';
++};
++const empty = (box: string): Draft => ({
++  box,
++  to: '',
++  subject: '',
++  parent: '',
++  body: '',
++  request: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
++});
++function Action({
++  name,
++  go,
++  disabled,
++  solid = false,
++}: {
++  name: string;
++  go: () => void;
++  disabled?: boolean;
++  solid?: boolean;
++}) {
++  return (
++    <Pressable
++      accessibilityRole="button"
++      accessibilityLabel={name}
++      onPress={go}
++      disabled={disabled}
++      style={[styles.action, solid && styles.solid, disabled && styles.dim]}
++    >
++      <Text style={[styles.label, solid && styles.white]}>{name}</Text>
++    </Pressable>
++  );
++}
++
++export function PlanetMailView({ onBack }: { onBack: () => void }) {
++  const { data, working, error, call, disconnect } = useLocalMail();
++  const [link, setLink] = useState('');
++  const [folder, setFolder] = useState<Folder>('Inbox');
++  const [selected, setSelected] = useState('');
++  const [draft, setDraft] = useState<Draft>();
++  const [query, setQuery] = useState('');
++  const row = data?.letters.find((r) => r.uid === selected);
++  const canDraft = data?.boxes.filter((b) => b.mode === 'review') ?? [];
++  const rows = (data?.letters ?? [])
++    .filter(
++      (x) =>
++        belongs(x, folder) &&
++        [x.peer, x.subject, x.box, x.body]
++          .join(' ')
++          .toLowerCase()
++          .includes(query.toLowerCase())
++    )
++    .sort((a, b) => b.rank - a.rank);
++  const related =
++    row?.mid && row.stage === 'inbox'
++      ? data?.letters.find(
++          (m) =>
++            m.parent === row.mid &&
++            m.box === row.box &&
++            m.peer === row.peer &&
++            m.stage === 'review'
++        )
++      : undefined;
++  const plan = data?.plan;
++  const cost = plan ? money(plan.price) : 'free';
++  const blocked =
++    plan &&
++    (plan.paused ||
++      !plan.available ||
++      plan.today >= plan.daily ||
++      plan.month >= plan.monthly);
++  const canSend =
++    row &&
++    data?.boxes.some(
++      (b) => b.id === row.box && b.mode === 'review' && b.epoch === row.epoch
++    );
++  function reset(next: Folder) {
++    setSelected('');
++    setDraft(undefined);
++    setQuery('');
++    setFolder(next);
++  }
++  async function connect() {
++    const result = await call({ op: 'snapshot' }, link);
++    if (result) setLink('');
++  }
++  async function open(m: Letter) {
++    if (m.unread)
++      await call({ op: 'flag', box: m.box, uid: m.uid, flag: 'read' });
++    setSelected(m.uid);
++  }
++  async function save() {
++    if (!draft) return;
++    const result = await call({ op: 'draft', ...draft });
++    if (result?.uid) {
++      reset('Drafts');
++      setSelected(result.uid);
++    }
++  }
++  async function send() {
++    if (!row || row.stage !== 'review' || !canSend || blocked) return;
++    const result = await call({
++      op: 'send',
++      box: row.box,
++      uid: row.uid,
++      version: row.version,
++      confirm: 'send-once',
++      to: row.peer,
++      subject: row.subject,
++      parent: row.parent,
++      body: row.body,
++      tier: plan?.tier,
++      price: plan?.price ?? 0,
++    });
++    if (result && result.stage !== 'rejected') {
++      reset('Sent');
++      setSelected(row.uid);
++    }
++  }
++  async function move() {
++    if (!row) return;
++    if (
++      await call({
++        op: 'flag',
++        flag: row.archived ? 'restore' : 'archive',
++        box: row.box,
++        uid: row.uid,
++      })
++    )
++      setSelected('');
++  }
++  async function change() {
++    if (
++      await call({
++        op: 'snapshot',
++        scope: data?.scope === 'garden' ? 'hosted' : 'garden',
++      })
++    )
++      reset('Inbox');
++  }
++  function write(m?: Letter) {
++    const first = canDraft[0];
++    if (!first) return;
++    const base = empty(m?.box ?? first.id);
++    if (!m) {
++      setDraft(base);
++      return;
++    }
++    const edit = m.stage === 'review';
++    setDraft({
++      ...base,
++      to: m.peer,
++      subject: edit ? m.subject : 'Re: ' + m.subject.replace(/^(re:\s*)+/i, ''),
++      parent: edit ? m.parent : m.mid,
++      body: edit ? m.body : '',
++      ...(edit ? { uid: m.uid, version: m.version } : {}),
++    });
++  }
++  return (
++    <View style={styles.app} testID="PlanetMail">
++      <View style={styles.header}>
++        <Action
++          name={draft ? 'Cancel' : row ? 'List' : 'Back'}
++          disabled={working}
++          go={() =>
++            draft ? setDraft(undefined) : row ? setSelected('') : onBack()
++          }
++        />
++        <Text style={styles.title}>
++          {draft ? 'Compose' : row?.stage === 'review' ? 'Review' : 'Mail'}
++        </Text>
++        {data ? (
++          <Action
++            name="Refresh"
++            disabled={working || !!draft}
++            go={() => call({ op: 'snapshot' })}
++          />
++        ) : null}
++      </View>
++      <ScrollView
++        key={selected + String(!!draft)}
++        keyboardShouldPersistTaps="handled"
++        contentContainerStyle={styles.body}
++      >
++        {error ? (
++          <Text accessibilityRole="alert" style={styles.error}>
++            {error}
++          </Text>
++        ) : null}
++        {!data ? (
++          <View style={styles.section}>
++            <Text style={styles.heading}>Connect test planets</Text>
++            <Text style={styles.meta}>
++              Paste the private local link from the mail launcher. Only .test
++              addresses and test stamps work here.
++            </Text>
++            <TextInput
++              secureTextEntry
++              autoCapitalize="none"
++              autoCorrect={false}
++              accessibilityLabel="Local mail link"
++              style={styles.input}
++              value={link}
++              onChangeText={setLink}
++              placeholder="http://127.0.0.1:…"
++            />
++            <Action
++              name="Connect"
++              go={connect}
++              solid
++              disabled={working || !link}
++            />
++          </View>
++        ) : draft ? (
++          <View style={styles.section}>
++            <Text style={styles.meta}>
++              From {draft.box}@{data.domain}
++            </Text>
++            {!draft.uid && !draft.parent ? (
++              <View style={styles.line}>
++                {canDraft.map((b) => (
++                  <Action
++                    key={b.id}
++                    name={b.id}
++                    solid={draft.box === b.id}
++                    go={() => setDraft({ ...draft, box: b.id })}
++                  />
++                ))}
++              </View>
++            ) : null}
++            <TextInput
++              autoCapitalize="none"
++              autoCorrect={false}
++              accessibilityLabel="Recipient"
++              placeholder={'To · ' + data.peerDomain}
++              keyboardType="email-address"
++              value={draft.to}
++              editable={!draft.parent && !working}
++              style={styles.input}
++              onChangeText={(to) => setDraft({ ...draft, to })}
++            />
++            <TextInput
++              accessibilityLabel="Subject"
++              value={draft.subject}
++              editable={!working}
++              placeholder="Subject"
++              style={styles.input}
++              onChangeText={(subject) => setDraft({ ...draft, subject })}
++            />
++            <TextInput
++              accessibilityLabel="Body"
++              multiline
++              value={draft.body}
++              editable={!working}
++              placeholder="Write a message"
++              style={[styles.input, styles.bodyInput]}
++              onChangeText={(body) => setDraft({ ...draft, body })}
++            />
++            <Action name="Save and review" go={save} solid disabled={working} />
++          </View>
++        ) : row ? (
++          <View style={styles.section}>
++            <Text style={styles.heading}>{row.subject}</Text>
++            <Text selectable style={styles.meta}>
++              From{' '}
++              {row.stage === 'inbox' ? row.peer : row.box + '@' + data.domain}
++              {'\n'}To{' '}
++              {row.stage === 'inbox' ? row.box + '@' + data.domain : row.peer}
++            </Text>
++            <Text selectable style={styles.message}>
++              {row.body}
++            </Text>
++            {row.stage === 'review' ? (
++              <>
++                <Text style={styles.meta}>
++                  {row.author === 'bot' ? 'Proposed by ' + row.box + ' · ' : ''}
++                  {plan
++                    ? plan.tier === 'shared'
++                      ? 'Shared relay can read this message'
++                      : 'Dedicated route'
++                    : 'Self-hosted'}
++                  {'\n'}
++                  {plan
++                    ? 'One test stamp · ' + plan.available + ' available'
++                    : 'No postage'}
++                </Text>
++                {blocked || !canSend ? (
++                  <Text style={styles.error}>
++                    Check the mailbox permissions, limits and stamp balance.
++                  </Text>
++                ) : null}
++                <View style={styles.line}>
++                  <Action
++                    name="Edit"
++                    go={() => write(row)}
++                    disabled={working}
++                  />
++                  <Action
++                    name={'Approve and send · ' + cost}
++                    go={send}
++                    solid
++                    disabled={working || !!blocked || !canSend}
++                  />
++                </View>
++              </>
++            ) : (
++              <>
++                <Text style={styles.meta}>
++                  {row.stage === 'accepted'
++                    ? 'Accepted by the other planet'
++                    : row.stage}
++                </Text>
++                <View style={styles.line}>
++                  {related ? (
++                    <Action
++                      name={'Review ' + related.box + ' draft'}
++                      go={() => open(related)}
++                      solid
++                      disabled={working}
++                    />
++                  ) : row.stage === 'inbox' && canSend ? (
++                    <Action
++                      name="Reply"
++                      go={() => write(row)}
++                      solid
++                      disabled={working}
++                    />
++                  ) : null}
++                  <Action
++                    name={row.archived ? 'Restore' : 'Archive'}
++                    go={move}
++                    disabled={working}
++                  />
++                </View>
++              </>
++            )}
++          </View>
++        ) : (
++          <View style={styles.section}>
++            <Text style={styles.meta}>
++              {data.ship} ·{' '}
++              {plan
++                ? plan.available +
++                  ' stamps · ' +
++                  plan.today +
++                  '/' +
++                  plan.daily +
++                  ' today'
++                : 'Self-hosted · no postage'}
++            </Text>
++            <View style={styles.line}>
++              {folders.map((k) => (
++                <Action
++                  key={k}
++                  name={k}
++                  solid={k === folder}
++                  go={() => reset(k)}
++                  disabled={working}
++                />
++              ))}
++            </View>
++            <TextInput
++              accessibilityLabel="Search mail"
++              placeholder="Search"
++              style={styles.input}
++              value={query}
++              onChangeText={setQuery}
++            />
++            <View style={styles.line}>
++              <Action
++                name="Compose"
++                go={() => write()}
++                solid
++                disabled={working || !canDraft.length}
++              />
++              <Action name="Switch planet" go={change} disabled={working} />
++              <Action
++                name="Disconnect"
++                go={() => {
++                  disconnect();
++                  reset('Inbox');
++                }}
++                disabled={working}
++              />
++            </View>
++            {rows.length === 0 ? (
++              <Text style={styles.meta}>No messages in this view.</Text>
++            ) : null}
++            {rows.map((m) => (
++              <Pressable
++                key={m.uid}
++                accessibilityRole="button"
++                accessibilityLabel={m.subject}
++                disabled={working}
++                style={styles.item}
++                onPress={() => open(m)}
++              >
++                <Text style={styles.meta} numberOfLines={1}>
++                  {m.box} · {m.peer}
++                </Text>
++                <Text numberOfLines={1} style={styles.subject}>
++                  {m.unread ? '●  ' : ''}
++                  {m.subject}
++                </Text>
++                <Text numberOfLines={1} style={styles.meta}>
++                  {m.body.replace(/\s+/g, ' ')}
++                </Text>
++              </Pressable>
++            ))}
++          </View>
++        )}
++      </ScrollView>
++    </View>
++  );
++}
++
++const styles = StyleSheet.create({
++  app: { flex: 1, backgroundColor: '#fff' },
++  header: {
++    flexDirection: 'row',
++    alignItems: 'center',
++    gap: 10,
++    padding: 14,
++    borderBottomWidth: 1,
++    borderColor: '#ececec',
++  },
++  title: { fontWeight: '600', fontSize: 20, flex: 1, color: '#242527' },
++  heading: { fontSize: 23, fontWeight: '600', color: '#171819' },
++  body: {
++    padding: 18,
++    paddingBottom: 48,
++    width: '100%',
++    maxWidth: 790,
++    alignSelf: 'center',
++  },
++  section: { gap: 14 },
++  meta: { fontSize: 13, lineHeight: 19, color: '#616875' },
++  error: { color: '#952822', fontSize: 14, marginBottom: 12 },
++  line: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
++  action: {
++    paddingVertical: 10,
++    paddingHorizontal: 11,
++    minHeight: 39,
++    borderRadius: 9,
++    backgroundColor: '#f0f2f6',
++    alignItems: 'center',
++    justifyContent: 'center',
++  },
++  solid: { backgroundColor: '#2453b9' },
++  white: { color: '#fff' },
++  dim: { opacity: 0.45 },
++  label: { color: '#20242b', fontSize: 13, fontWeight: '600' },
++  input: {
++    borderWidth: 1,
++    borderColor: '#dfe1e5',
++    padding: 11,
++    fontSize: 16,
++    color: '#202324',
++    borderRadius: 10,
++  },
++  bodyInput: { minHeight: 140, textAlignVertical: 'top' },
++  item: {
++    borderBottomWidth: 1,
++    borderColor: '#e5e8ee',
++    paddingBottom: 12,
++    gap: 4,
++  },
++  subject: { fontSize: 16, fontWeight: '500', color: '#1b1c20' },
++  message: {
++    fontSize: 16,
++    lineHeight: 25,
++    color: '#272c33',
++    marginVertical: 10,
++  },
++});
+diff --git a/packages/app/features/mail/useLocalMail.ts b/packages/app/features/mail/useLocalMail.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/app/features/mail/useLocalMail.ts
+@@ -0,0 +1,153 @@
++import { useCallback, useRef, useState } from 'react';
++
++// This development-only adapter never reads Tlon authentication or writes
++// the messenger database. Only the lab's in-memory owner link is accepted.
++type Scope = 'hosted' | 'garden';
++type Box = {
++  id: string;
++  kind: 'human' | 'bot';
++  mode: 'off' | 'receive' | 'review';
++  epoch: string;
++};
++export type Letter = {
++  uid: string;
++  box: string;
++  peer: string;
++  subject: string;
++  body: string;
++  stage: 'inbox' | 'review' | 'accepted' | 'sending' | 'failed' | 'uncertain';
++  rank: number;
++  ts: number;
++  author: string;
++  version: string;
++  epoch: string;
++  mid: string;
++  parent: string;
++  unread: boolean;
++  archived: boolean;
++};
++type Plan = {
++  price: number;
++  tier: 'shared' | 'dedicated';
++  today: number;
++  daily: number;
++  month: number;
++  monthly: number;
++  available: number;
++  paused: boolean;
++};
++type Mail = {
++  scope: Scope;
++  ship: string;
++  domain: string;
++  peerDomain: string;
++  boxes: Box[];
++  letters: Letter[];
++  plan: Plan | null;
++  uid?: string;
++  stage?: string;
++};
++type Auth = { url: string; key: string };
++export type Draft = {
++  box: string;
++  to: string;
++  subject: string;
++  body: string;
++  parent: string;
++  uid?: string;
++  version?: string;
++  request: string;
++};
++type Form =
++  | { op: 'snapshot'; scope?: Scope }
++  | ({ op: 'draft' } & Draft)
++  | {
++      op: 'flag';
++      flag: 'read' | 'archive' | 'restore';
++      uid: string;
++      box: string;
++    }
++  | {
++      op: 'send';
++      uid: string;
++      box: string;
++      to: string;
++      subject: string;
++      body: string;
++      parent: string;
++      version: string;
++      confirm: 'send-once';
++      tier?: string;
++      price: number;
++    };
++
++export function openLocalMail(value: string): Auth {
++  const match =
++    /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})\/#([a-zA-Z0-9_-]{43})$/.exec(
++      value.trim()
++    );
++  if (!match || Number(match[1]) > 65535 || Number(match[1]) < 1024) {
++    throw Error('Use the private loopback link from the Tlon Mail launcher.');
++  }
++  return { url: `http://127.0.0.1:${match[1]}/api`, key: match[2] };
++}
++
++export function useLocalMail() {
++  const session = useRef<Auth | null>(null);
++  const active = useRef(false);
++  const [data, setData] = useState<Mail | null>(null);
++  const [error, setError] = useState('');
++  const [working, setWorking] = useState(false);
++  const disconnect = useCallback(() => {
++    session.current = null;
++    setData(null);
++    setError('');
++  }, []);
++  const call = useCallback(
++    async (form: Form, link?: string): Promise<Mail | undefined> => {
++      if (active.current) return;
++      setWorking(true);
++      active.current = true;
++      setError('');
++      try {
++        const auth = link !== undefined ? openLocalMail(link) : session.current;
++        if (!auth) throw Error('Connect to the local mail service first.');
++        const result = await fetch(auth.url, {
++          method: 'POST',
++          credentials: 'omit',
++          redirect: 'error',
++          headers: {
++            'Content-Type': 'application/json',
++            Authorization: 'Bearer ' + auth.key,
++          },
++          body: JSON.stringify({ scope: data?.scope ?? 'hosted', ...form }),
++        });
++        const next = (await result.json()) as Mail & { error?: string };
++        if (
++          !result.ok ||
++          !Array.isArray(next.letters) ||
++          !Array.isArray(next.boxes) ||
++          !('plan' in next)
++        ) {
++          throw Error(next.error ?? 'This is not an owner session.');
++        }
++        session.current = auth;
++        setData(next);
++        return next;
++      } catch (e) {
++        setError(
++          e instanceof TypeError
++            ? 'Local service unreachable. Refresh before resubmitting.'
++            : e instanceof Error
++              ? e.message
++              : 'Mail unavailable.'
++        );
++      } finally {
++        active.current = false;
++        setWorking(false);
++      }
++    },
++    [data?.scope]
++  );
++  return { data, error, working, disconnect, call };
++}

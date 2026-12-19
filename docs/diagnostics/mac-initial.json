@@ -1,0 +1,29 @@
+[
+  {
+    "domain": "gmail.com",
+    "mx": "gmail-smtp-in.l.google.com",
+    "family": "IPv4",
+    "time": "2026-12-19T01:14:12+00:00",
+    "mail_submitted": false,
+    "dns": "found",
+    "error": "TimeoutError: timed out"
+  },
+  {
+    "domain": "gmail.com",
+    "mx": "gmail-smtp-in.l.google.com",
+    "family": "IPv6",
+    "time": "2026-12-19T01:14:12+00:00",
+    "mail_submitted": false,
+    "dns": "found",
+    "error": "TimeoutError: timed out"
+  },
+  {
+    "domain": "outlook.com",
+    "mx": "outlook-com.olc.protection.outlook.com",
+    "family": "IPv4",
+    "time": "2026-12-19T01:14:12+00:00",
+    "mail_submitted": false,
+    "dns": "found",
+    "error": "TimeoutError: timed out"
+  }
+]
