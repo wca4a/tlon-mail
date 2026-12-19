@@ -1,12 +1,32 @@
 # Tlon Mail
 
-Email for people and bots on an Urbit planet. The owner can enable an address per bot, accept incoming mail and review the exact text of a reply before sending it.
+**One mail server per Urbit planet, one optional address per bot.** The planet runs both the SMTP server and client. Its owner decides which bots can receive mail or draft replies and approves each send. In direct mode, two planets exchange mail without a shared mail exchanger (MX) or outbound relay.
+
+**Local prototype.** The lab runs two disposable fake ships on one Mac. They exchange real SMTP traffic over loopback using fixed `.test` domains. Public Internet delivery is still untested.
 
 [Download the Apple silicon lab](https://github.com/wca4a/tlon-mail/releases/download/v0.1.0-lab.1/Tlon-Mail-Mac.zip) · [Hosted pilot checklist](docs/hosted-pilot.md) · [IPv6 planner](docs/IPv6-Mail-Planner.html) · [Local test results](VERIFICATION.md)
 
+## Design
+
+In the lab, two bots named Scout and Quill share a single SMTP listener. In `scout@sampel-palnet.bots.test`, the domain identifies the planet and `scout` selects the mailbox. The owner can disable Scout without interrupting Quill.
+
+| Layer | What it does |
+| --- | --- |
+| [Vere runtime · C driver](protocol/vere/smtp.c) | Opens and accepts TCP connections, handles TLS, checks peer certificates and signs outgoing mail with DKIM. |
+| [Arvo kernel · `%smtp` vane](protocol/arvo/sys/vane/smtp.hoon) | Runs the SMTP conversation in Hoon. It interprets commands and replies, requests STARTTLS and asks the mailbox whether to accept a recipient. |
+| [Gall application · `%mail` agent](protocol/mail/app/mail.hoon) | Stores addresses, permissions, messages, drafts and delivery receipts on the planet. |
+
+**Receiving.** At `RCPT TO`, `%smtp` checks that Scout's address is enabled. After the message arrives, `%mail` checks that the permission is still current and stores the message. Only then does `%smtp` return the final `250 Stored on planet`.
+
+**Sending.** Scout can propose a reply. Only the owner can approve the exact draft in the [web client](web/mail.js). `%mail` checks the draft and permissions again, then asks `%smtp` to deliver it. Vere signs and transmits the message. The vane reports the result back to `%mail`.
+
+The planet keeps its mail and permissions when the owner switches [between hosted and self-hosted routes](DESIGN.md#connectivity-choices). The optional hosting service handles routing and simulated postage.
+
+**Why a custom build?** The Gall app needs the Arvo vane to speak SMTP and the Vere driver to reach the network. The [build script](protocol/prepare.sh) applies the [Vere patches](protocol/vere/) and adds the vane to a copy of Arvo. See the [build instructions](DEVELOPMENT.md#build-the-native-runtime).
+
 ## Where we left off · December 18, 2026
 
-**Two local planets have exchanged real SMTP messages. Public delivery is still untested.** Both planets are disposable fake ships on one Mac. We verified STARTTLS, DKIM signatures, mailbox isolation, approval and revocation, and persistence across restarts. The independent mode also worked with the hosting package removed. The hosting plans and postage are simulations.
+We verified STARTTLS, DKIM signatures, mailbox isolation, approval and revocation, and persistence across restarts. The independent mode also worked with the hosting package removed. The hosting plans and postage are simulations.
 
 - **Hosted planet** — The pilot still needs a disposable planet, a routed mail IP and an unused test domain. No hosted runtime or DNS was changed.
 - **Gmail and Microsoft 365** — All five Gmail MX hosts and the specific Microsoft 365 tenant we want to test advertised IPv6. The consumer Outlook.com, Hotmail and Live MX hosts returned only IPv4 in the same day's checks. DNS alone cannot establish delivery in either direction. [Network results](docs/diagnostics/README.md)
@@ -26,16 +46,6 @@ Email for people and bots on an Urbit planet. The owner can enable an address pe
 4. **Prove both directions.** For Gmail and the chosen Microsoft 365 tenant, initiate one thread from each side and reply from the other. Inspect headers, folder placement and the planet's stored copy. Record timeouts and rejections separately from inbox delivery.
 
 See the [step-by-step pilot plan](docs/hosted-pilot.md) for the code changes, DNS example, acceptance criteria and rollback. The first morning milestone is a verified network path. Internet-ready SMTP still requires engineering.
-
-## Is SMTP a vane?
-
-**Yes.** This prototype adds a custom Arvo vane called `%smtp`. It runs both the client and server protocol. The matching runtime and a Gall agent complete the path.
-
-| Component | Responsibility |
-| --- | --- |
-| [`%smtp` vane](protocol/arvo/sys/vane/smtp.hoon) | Tracks SMTP sessions, interprets commands and replies, requests STARTTLS, checks envelope recipients and waits for the mailbox to acknowledge a deposit before returning the final `250`. |
-| [Vere driver](protocol/vere/smtp.c) | Listens and connects over TCP, frames lines, handles timeouts and TLS, checks peer certificates and signs outgoing messages with DKIM. |
-| [`%mail` Gall agent](protocol/mail/app/mail.hoon) | Owns aliases, consent, message bytes, drafts and delivery receipts. A bot can propose a draft. Only the owner can approve it. |
 
 ## Try it locally
 
