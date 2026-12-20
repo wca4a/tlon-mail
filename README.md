@@ -16,6 +16,42 @@ In the lab, two bots named Scout and Quill share a single SMTP listener. In `sco
 | [Arvo kernel · `%smtp` vane](protocol/arvo/sys/vane/smtp.hoon) | Runs the SMTP conversation in Hoon. It interprets commands and replies, requests STARTTLS and asks the mailbox whether to accept a recipient. |
 | [Gall application · `%mail` agent](protocol/mail/app/mail.hoon) | Stores addresses, permissions, messages, drafts and delivery receipts on the planet. |
 
+### Direct SMTP without a shared MX
+
+The sender's mail server connects directly to Scout's planet. To send a reply, the planet connects to the recipient's own MX. The [self-hosted lab](Start-Self-Hosted.command) uses fixed loopback addresses. A public deployment would point the mail domain's MX record at the planet's own SMTP host.
+
+Follow the **solid arrows** down for incoming mail and up for the approved reply. The dashed arrows carry acknowledgments and delivery results.
+
+```mermaid
+flowchart TB
+    accTitle: Direct SMTP without a shared MX
+    accDescr: Mail enters through Vere and Arvo. Gall stores it before the final 250 returns to the sender. The owner-approved reply goes from Gall through Arvo and Vere to the recipient's MX. The result returns to Gall.
+
+    subgraph outbound["Outbound · Scout's reply"]
+        direction BT
+        G2("Gall · %mail agent<br/>Check approved draft") --> A2("Arvo · %smtp vane<br/>Run SMTP client")
+        A2 --> V2("Vere · runtime<br/>TLS and DKIM signing")
+        V2 --> MX["Recipient's MX"]
+        MX -. SMTP reply .-> V2
+        V2 -. Status .-> A2
+        A2 -. Receipt .-> G2
+    end
+
+    subgraph inbound["Inbound · Mail for Scout"]
+        direction TB
+        Sender["Sender's mail server"] --> V1("Vere · runtime<br/>Accept SMTP over TLS")
+        V1 --> A1("Arvo · %smtp vane<br/>Check recipient")
+        A1 --> G1("Gall · %mail agent<br/>Store if still enabled")
+        G1 -. Stored .-> A1
+        A1 -. Accept .-> V1
+        V1 -. Final 250 .-> Sender
+    end
+
+    classDef peer fill:#FADE7A,stroke:#CEB454,color:#1A1818
+    class Sender,MX peer
+    linkStyle 0,1,2,6,7,8 stroke-width:2.5px
+```
+
 **Receiving.** At `RCPT TO`, `%smtp` checks that Scout's address is enabled. After the message arrives, `%mail` checks that the permission is still current and stores the message. Only then does `%smtp` return the final `250 Stored on planet`.
 
 **Sending.** Scout can propose a reply. Only the owner can approve the exact draft in the [web client](web/mail.js). `%mail` checks the draft and permissions again, then asks `%smtp` to deliver it. Vere signs and transmits the message. The vane reports the result back to `%mail`.
