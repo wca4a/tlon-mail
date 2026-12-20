@@ -29,8 +29,8 @@ flowchart TB
 
     subgraph outbound["Outbound · Scout's reply"]
         direction BT
-        G2("Gall · %mail agent<br/>Check approved draft") --> A2("Arvo · %smtp vane<br/>Run SMTP client")
-        A2 --> V2("Vere · runtime<br/>TLS and DKIM signing")
+        G2("Gall · %mail<br/>Check approval") --> A2("Arvo · %smtp<br/>Run SMTP client")
+        A2 --> V2("Vere · runtime<br/>TLS and DKIM")
         V2 --> MX["Recipient's MX"]
         MX -. SMTP reply .-> V2
         V2 -. Status .-> A2
@@ -39,9 +39,9 @@ flowchart TB
 
     subgraph inbound["Inbound · Mail for Scout"]
         direction TB
-        Sender["Sender's mail server"] --> V1("Vere · runtime<br/>Accept SMTP over TLS")
-        V1 --> A1("Arvo · %smtp vane<br/>Check recipient")
-        A1 --> G1("Gall · %mail agent<br/>Store if still enabled")
+        Sender["Sending server"] --> V1("Vere · runtime<br/>TCP and TLS")
+        V1 --> A1("Arvo · %smtp<br/>Check recipient")
+        A1 --> G1("Gall · %mail<br/>Store in inbox")
         G1 -. Stored .-> A1
         A1 -. Accept .-> V1
         V1 -. Final 250 .-> Sender
