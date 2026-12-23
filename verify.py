@@ -120,7 +120,7 @@ def suite(state,build):
             sample=msg()
             x=compose(a,"scout",sample)
             if case!="missing":
-                permit(svc.pair.grant,"dedicated","0"*64,address,maya,ttl=(-1 if case=="expired" else 15))
+                permit(svc.pair.permit_path(x),"dedicated","0"*64,address,maya,ttl=(-1 if case=="expired" else 15))
             status=submit(a,"scout",x,dict(validate(sample,GARDEN),version="1"))
             assert status in ("failed","uncertain"),status
             assert not b.snapshot()["letters"]
@@ -132,18 +132,21 @@ def suite(state,build):
         assert not b.snapshot()["letters"]
         ok("SMTP refusal releases the reservation and does not consume the cap")
         # Long mailbox exceeds a small local socket buffer.
-        for i in range(10):
+        for i in range(31):
             edge.ingress(maya,quill,(f"Subject: More {i}\r\n\r\n"+"a"*750+"\r\n").encode(),ipv4=False)
-        assert len(http(token=viewer,op="snapshot")["letters"])==11
+        assert len(http(token=viewer,op="snapshot")["letters"])==32
+        page=a.local("snapshot")
+        assert len(page["letters"])==32 and page["next"]!="0"
+        assert not any("raw" in r for r in page["letters"])
         good=owner("send",**d)
         assert good["stage"]=="accepted" and good["plan"]["available"]==9
         owner("send",code=409,**d)
         assert len(b.snapshot()["letters"])==1
         row=b.snapshot()["letters"][0]
-        assert verify_wire(row["raw"].encode(),a.domain,a.public)
-        assert not verify_wire(row["raw"].replace("Subject: ","Subject: changed ").encode(),a.domain,a.public)
-        assert display(row)["subject"]==data["subject"] and display(row)["body"]==data["body"]
-        assert display(row)["parent"]==data["parent"]
+        assert verify_wire(b.raw(row),a.domain,a.public)
+        assert not verify_wire(b.raw(row).replace(b"Subject: ",b"Subject: changed "),a.domain,a.public)
+        assert display(row,b)["subject"]==data["subject"] and display(row,b)["body"]==data["body"]
+        assert display(row,b)["parent"]==data["parent"]
         ok("Large native snapshot, signed UTF-8 through hosted relay, one recipient, one debit, no replay")
         owner("tier",tier="dedicated",confirm="test-only")
         edge.ingress(maya,address,raw)
@@ -157,19 +160,19 @@ def suite(state,build):
         sent=owner("send","will",**tiered)
         assert sent["stage"]=="accepted" and sent["plan"]["available"]==8
         assert edge.counts=={"direct-v4":1,"relay":1,"fallback":1},edge.counts
-        assert all(verify_wire(r["raw"].encode(),a.domain,a.public) for r in b.snapshot()["letters"])
+        assert all(verify_wire(b.raw(r),a.domain,a.public) for r in b.snapshot()["letters"])
         owner("tier",tier="shared",confirm="test-only")
         third=msg()
         owner("send",code=409,**approve(third,owner("draft",**third)["uid"]))
         assert book.status()["spent"]==2
         ok("Dedicated TCP passthrough, same address, no relay, pause, owner-wide cap survives downgrade")
         reply=msg(address,"Re: Proof ✓","This is independent mail")
-        reply["parent"]=display(row)["mid"]
+        reply["parent"]=display(row,b)["mid"]
         bid=compose(b,"maya",reply)
         assert direct(b,"maya",dict(reply,uid=bid,version="1"))=="accepted"
         assert book.status()["spent"]==2
-        back=next(r for r in a.snapshot()["letters"] if "<mail-"+bid+"@garden.test>" in r["raw"])
-        assert verify_wire(back["raw"].encode(),b.domain,b.public)
+        back=next(r for r in a.snapshot()["letters"] if r["stage"]=="inbox" and "<mail-"+bid+"@garden.test>" in a.raw(r).decode())
+        assert verify_wire(a.raw(back),b.domain,b.public)
         owner("flag",uid=back["uid"],flag="read")
         owner("flag",uid=back["uid"],flag="archive")
         baseline=owner("export")["archive"]
@@ -188,7 +191,7 @@ def suite(state,build):
         moved=Path(home)
         for side in ("hosted","garden"):
             (moved/side).mkdir(mode=0o700)
-            shutil.copytree(state/side/"p",moved/side/"p",symlinks=True)
+            shutil.move(state/side/"p",moved/side/"p")
         with running(moved,build,examples=False,standalone=True) as independent:
             local=independent.office
             assert local.ledger is None and local.network is None
@@ -201,8 +204,8 @@ def suite(state,build):
             uid=local.request(dict(body,op="draft",box="scout"))["uid"]
             status=local.request(dict(body,op="send",box="scout",uid=uid,version="1",price=0,confirm="send-once"))
             assert status["stage"]=="accepted" and status["plan"] is None
-            received=next(r for r in local.pair["garden"].snapshot()["letters"] if "<mail-"+uid+"@" in r["raw"])
-            assert verify_wire(received["raw"].encode(),local.pair["hosted"].domain,local.pair["hosted"].public)
+            received=next(r for r in local.pair["garden"].snapshot()["letters"] if r["stage"]=="inbox" and "<mail-"+uid+"@" in local.pair["garden"].raw(r).decode())
+            assert verify_wire(local.pair["garden"].raw(received),local.pair["hosted"].domain,local.pair["hosted"].public)
             assert not (moved/"network").exists()
             ok("Moved stopped piers with no hosting service, all original messages identical, new free direct SMTP delivery")
 def main():

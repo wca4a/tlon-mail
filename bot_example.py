@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Minimal bot reader and draft proposer for the closed Tlon Mail lab."""
 import argparse
+import base64
+import mimetypes
+from pathlib import Path
 import getpass
 import http.client
 import json
@@ -32,10 +35,10 @@ class Bot:
     def inbox(self):
         return self._post({"op":"snapshot"})
 
-    def propose(self,to,subject,body,request,parent=""):
+    def propose(self,to,subject,body,request,parent="",attachments=None):
         box=self.inbox()["boxes"][0]
         if box["mode"]!="review": raise ValueError("This bot has receive-only access.")
-        return self._post(dict(op="draft",to=to,subject=subject,body=body,parent=parent,request=request))["uid"]
+        return self._post(dict(op="draft",to=to,subject=subject,body=body,parent=parent,request=request,attachments=attachments or []))["uid"]
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -43,16 +46,24 @@ def main():
     p.add_argument("--to",help="Optional. Propose a new draft to this local recipient.")
     p.add_argument("--subject")
     p.add_argument("--body")
+    p.add_argument("--attach", action="append", type=Path, default=[],
+                   help="Propose this local file. Repeat for up to 8 files totaling 1 MiB.")
     p.add_argument("--request",help="Reuse the same request ID and content if retrying a draft.")
     args=p.parse_args()
-    if any(v is not None for v in [args.to,args.subject,args.body]) and not all([args.to,args.subject,args.body]):
-        p.error("To propose a draft supply --to, --subject and --body together.")
+    if (args.attach or any(v is not None for v in [args.to,args.subject,args.body])) and not (
+            args.to and args.subject and (args.body or args.attach)):
+        p.error("Supply --to, --subject and at least one of --body or --attach.")
+    if (len(args.attach)>8 or any(not f.is_file() for f in args.attach)
+            or sum(f.stat().st_size for f in args.attach)>1048576):
+        p.error("Attach up to 8 ordinary files with a combined limit of 1 MiB.")
     if not sys.stdin.isatty(): p.error("Enter the mailbox token in a private terminal.")
     bot=Bot(args.port,getpass.getpass("Mailbox token from Connect a local bot: ").strip())
     if args.to:
         req=args.request or secrets.token_hex(12)
         print("Draft request",json.dumps(req),flush=True)
-        uid=bot.propose(args.to,args.subject,args.body,req)
+        files=[dict(name=f.name,type=mimetypes.guess_type(str(f))[0] or "application/octet-stream",
+                    data=base64.b64encode(f.read_bytes()).decode("ascii")) for f in args.attach]
+        uid=bot.propose(args.to,args.subject,args.body or "",req,attachments=files)
         print("Saved for owner review",json.dumps(uid))
     else:
         inbox=bot.inbox()

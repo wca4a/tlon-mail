@@ -1,15 +1,26 @@
 # Development and verification
 
-Run commands from the repository root. Use the [Apple silicon kit](https://github.com/wca4a/tlon-mail/releases/tag/v0.1.0-lab.1) or [build the native runtime](#build-the-native-runtime) to run the planet tests. Use a new test directory for every independent experiment. All scripts below operate on local test identities. Do not provide a real pier, credentials or a real public domain.
+Run commands from the repository root. Use the [Apple silicon kit](https://github.com/wca4a/tlon-mail/releases/tag/v0.2.0-lab.1) or [build the native runtime](#build-the-native-runtime) to run the planet tests. Use a new test directory for every independent experiment. All scripts below operate on local test identities. Do not provide a real pier, credentials or a real public domain.
 
 ## Check the local build
 
 ```sh
 bash Start-Mail.command --check
 python3.13 -Bu verify_launchers.py
+python3.13 -Bu verify_smtp.py
+python3.13 -Bu verify_files.py
 ```
 
-The first command runs the offline ledger and diagnostics tests and then the two-planet transport and ownership suite in temporary directories. The second launches both modes, physically omits the hosting package from the independent copy, and compares the resulting mail and ledger. These tests do not open a browser or use the user's mailbox state.
+These checks use temporary directories, both loopback address families, disposable test keys and newly booted fake ships. Run them with Python assertions enabled. They do not use the owner's mail state.
+
+| Command | Coverage |
+| --- | --- |
+| `Start-Mail.command --check` | Offline storage, ledger and network diagnostic cases followed by native SMTP, scoped access, paging, restart and a stopped-pier move. |
+| `verify_launchers.py` | Runs both launchers and removes the hosting package from an independent test copy. |
+| `verify_smtp.py` | Connects the native sender to an independently scripted MX. Exercises multiline replies before and after TLS, source IP, failure codes, lost replies, queued sends and permission changes. |
+| `verify_files.py` | Tests the owner and bot APIs, signature verification, delayed hosted receipts, 1 MiB direct transfer, export, v1 and v2 import and explicit reapproval. |
+
+All clients treat incoming mail and file names as untrusted. Use non-sensitive test inputs only. Local downloads have no malware scanner. Back up the whole stopped pier, including `p/.urb/mail`, as well as any export you need to keep. For the old state format use the [migration steps](README.md#local-setup-and-data).
 
 `MAIL_BROWSER=0` suppresses automatic browser opening. `MAIL_OPENSSL` selects the executable used for local certificate and key generation. `LAB_BUILD` can point to a replacement runtime. The runtime consists of `urbit`, `brass.pill`, `arvo/` and `base-dev/`. The optional HTTP port is configured with `--port`. Imported test modules use only the Python standard library.
 
@@ -37,7 +48,7 @@ bash Start-Mail.command
 
 ## Opt-in Tlon client patch
 
-`client/tlon-mail.patch` targets [tloncorp/tlon-apps at 6ac81fb](https://github.com/tloncorp/tlon-apps/tree/6ac81fb86d1a1389070ef8ded68de15582e8edb3). It includes the screen, view and API adapter, a disabled-by-default `planetMailLab` flag, the Settings row, wide and narrow navigation, route types and links. The three new files are also provided separately in `client/` for inspection. The patch includes those files already.
+`client/tlon-mail.patch` targets [tloncorp/tlon-apps at 6ac81fb](https://github.com/tloncorp/tlon-apps/tree/6ac81fb86d1a1389070ef8ded68de15582e8edb3). It includes the screen, view and API adapter, a disabled-by-default `planetMailLab` flag, the Settings row, wide and narrow navigation, route types and links. The five additions, including separate browser and Expo file helpers, are also provided in `client/` for inspection. The patch includes those files already.
 
 Use a disposable development checkout of the reference revision for integration. Check with `git apply --check /absolute/path/to/client/tlon-mail.patch`. Apply with `git apply /absolute/path/to/client/tlon-mail.patch` only in that development copy. Enable **Local planet mail** in **Experimental features**, then use **Settings → Mail**. The link format is restricted to the local loopback server. The screen drops its in-memory session on disconnect or while unfocused. The owner link stays out of navigation state.
 
@@ -63,7 +74,7 @@ node tests/client.cjs ./Tlon-Mail.html
 node tests/ipv6-planner.cjs
 ```
 
-Use a fresh output folder for `tests/build-native-web.cjs`. Its compiled test view contains only the isolated component and adapter. No Tlon login, existing account, backend or installed application is modified. The tests use fresh temporary piers. Browser checks allow local resources only.
+Use a fresh output folder for `tests/build-native-web.cjs`. Its compiled test view runs the isolated component, API adapter and browser file helper. It does not exercise the iOS share sheet or Android directory picker. No Tlon login, existing account, backend or installed application is modified. The tests use fresh temporary piers. Browser checks allow local resources only.
 
 ## Dependencies and limits
 

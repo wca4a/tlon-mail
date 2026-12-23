@@ -1,77 +1,38 @@
-# Local verification record
+# Local verification · v0.2.0-lab.1
 
-Run on 18 December 2026 on an Apple silicon Mac. The tests used disposable fake ships, loopback sockets, generated test keys, mock credits and the local client. No user account, public MX, payment, application deployment or live email was used.
+Tested on an Apple silicon Mac on December 23, 2026. The lab used fresh fake Urbit planets, the native Vere SMTP driver, the Arvo vane, the Gall agent, generated test keys and loopback sockets. No public email, hosted planet, DNS change, real postage or production account was involved.
 
-The most important check was the move. The transport suite stopped the two planets, copied just their pier directories to an empty state root, provisioned new keys and started the independent service. The exported mailbox data matched. A new message was delivered and verified directly while the original hosted budget was exhausted. A second test removed the hosting Python package from the independent application copy and restarted in both modes.
+## What passed
 
-## Inputs
+| Check | Observed result |
+| --- | --- |
+| Offline tests | 17 cases covered file limits and hashes, inert HTML, test postage, concurrency, interrupted reservations and the network diagnostics. |
+| Native transport | 12 checks covered bot scope, owner approval, refusal of invalid permits, more than one page of mail, independent signature verification, optional hosted routes, restart and a stopped-pier move. |
+| Packaged launchers | Both startup modes worked. The independent copy could send after the hosting package was physically removed. The hosted ledger stayed unchanged. |
+| Scripted MX | The real native sender bound its source and delivered over IPv6 and IPv4 loopback. A multiline greeting, extra capabilities, mixed-case STARTTLS, a fresh EHLO after TLS and a bare final code all worked. Missing STARTTLS, inconsistent or excessive replies, 451 and 550 produced distinct receipts. |
+| Overlapping approvals | Two bot messages delivered in order. Changing the second mailbox's permission while queued prevented a second connection. A second test delayed the shared relay, queued another job and observed exactly one debit after success and a late refusal. |
+| Recovery | Dropping the final reply left delivery unconfirmed. Stopping the sender with one DATA reply pending and one job queued preserved uncertainty for the first and canceled the second. Repeating an exact approval returned the stored status in HTTP 409. No retry ran automatically. |
+| Attachment delivery | A bot proposed a 12 KiB binary file with a Unicode name and an empty file. Reordering, removing, renaming or changing a digest invalidated approval. A file-only message worked. The owner downloaded each file. The bot could neither download nor send. |
+| Full-size file | A 1,048,576-byte file traveled in signed multipart mail over direct IPv6. The wire was about 1.44 MB. The Gall metadata snapshot for the fixture was under 5 KiB. An independent OpenSSL check verified the lab DKIM signature. Byte comparisons passed after download, restart and reimport. |
+| Inbound MIME | Two synthetic long-header messages with HTML and mixed alternatives exceeded the earlier size and line limits. Stored wire data matched the inputs. The viewer extracted text and ignored scripts, styles and remote images. |
+| Archive migration | A fresh copy of the previous Mac release exported ten synthetic messages including one 8 KiB file. This build imported them once, preserved a disabled mailbox and required a new review. Corrupt v2 objects were rejected before import. |
+| Browser | The live web client covered grants, file selection, confirmation, download, retry, export, import and route controls. Layout checks ran at 320, 390, 540, 800, 820, 1056, 1120 and 1440 pixels. The standalone HTML preview was tested separately with simulated data. |
+| Tlon client | The isolated React Native Web view exercised attachment upload, review, download, correction after refusal and Reply on messages received before a permission change. The view, adapter and both file helpers passed strict TypeScript checks. The client patch passed forward and reverse checks against the pinned revision. |
 
-- Installed native runtime SHA-256 `fc410499216320e402d069d77537cdde83dbce5c4d5d1a9e935c3e8d365218c4`.
-- Compared the Arvo and base-dev inputs against all 657 files and links in the local upstream archive at `88c6173048d61ebd86455f0c1a8ce8f8099cbe01`. No input differences. The fixture adds its own vane, agent and thread.
-- The client patch applied to a disposable copy of the seven target files at `6ac81fb86d1a1389070ef8ded68de15582e8edb3`. All ten resulting files including the three additions matched. Reverse application checked cleanly.
-- All ten changed TypeScript files transpiled. The isolated mail view and local adapter also passed strict TypeScript checks. A complete messenger build and native iOS and Android tests remain outstanding.
-- The browser preview and full local web client exercised sending and receiving. Layout and dialog checks covered 320, 390, 540, 800, 820, 1056, 1120 and 1440 pixels. The preview used simulated local data. The local web and React Native Web checks used live test planets.
+## Reproduce the run
 
-## Recorded results
+Run the [local and browser checks](DEVELOPMENT.md) from a fresh extraction of the Apple silicon kit. Compare the ZIP with the release's `SHA256SUMS` first. The files below identify the build tested here. Recompiling in a different directory can change the executable digest.
 
-These are the outputs from the installed kit. Reproduction commands are in [Development](DEVELOPMENT.md).
+| Input | SHA-256 or Git revision |
+| --- | --- |
+| `runtime/urbit` | `019a629f34369a4a8e29ad138f1994b95473c4cd33f7bb2e4dd01ba7bd3781c9` |
+| `runtime/brass.pill` | `b4babd14e9f1acbdb421b3c31c215ee637ad6691b7e382b99c6fd8991e623708` |
+| Vere | `697fc95ddd5fb787e1f71d8a383a2587f1538c94` |
+| Arvo and base-dev | `88c6173048d61ebd86455f0c1a8ce8f8099cbe01` |
+| Tlon Apps patch target | `6ac81fb86d1a1389070ef8ded68de15582e8edb3` |
 
-### Ledger and transport
+Vere uses its default 32-bit noun representation in an arm64 macOS executable. The tests did not enable `VERE64`. The sender allows eight files totaling 1 MiB and the receiver limits complete wire messages to 2 MiB and 32,768 lines.
 
-```text
-test_atomic_parallel_limit (test_ledger.LedgerTests.test_atomic_parallel_limit) ... ok
-test_billing_separate_from_route (test_ledger.LedgerTests.test_billing_separate_from_route) ... ok
-test_calendar_and_month (test_ledger.LedgerTests.test_calendar_and_month) ... ok
-test_cost_recovers_on_failure (test_ledger.LedgerTests.test_cost_recovers_on_failure) ... ok
-test_hold_and_credits (test_ledger.LedgerTests.test_hold_and_credits) ... ok
+## Still unverified
 
-----------------------------------------------------------------------
-Ran 5 tests in 0.036s
-
-OK
-PASS Empty planet, private owner endpoint, cross-origin rejection
-PASS IPv6 direct and IPv4 shared receipt, envelope routing, closed relay, zero charges, scoped bot access
-PASS Standalone bot example reads one mailbox and proposes a draft for human review
-PASS Read-only inboxes, draft idempotency, single recipient, exact approval and credit idempotency
-PASS Owner edits remain private to the owner and the active grant can be revoked
-PASS Revocation, stale drafts, native refusal of missing, changed and expired permits
-PASS SMTP refusal releases the reservation and does not consume the cap
-PASS Large native snapshot, signed UTF-8 through hosted relay, one recipient, one debit, no replay
-PASS Dedicated TCP passthrough, same address, no relay, pause, owner-wide cap survives downgrade
-PASS Free on-planet reply, independent signature, archive and provider-free mailbox export
-PASS Both native piers restarted, all messages and flags survived, no additional spend or delivery
-PASS Moved stopped piers with no hosting service, all original messages identical, new free direct SMTP delivery
-```
-
-### Mode switching
-
-```text
-PASS packaged starter, seed mail, owner session and Ctrl-C shutdown
-PASS same data, physical removal of hosting code, free direct send and unchanged ledger
-PASS hosted relaunch, preserved correspondence and no extra delivery or charge
-```
-
-### Full web client
-
-```text
-PASS owner can issue and revoke a scoped bot token in the browser
-PASS receipt, edited bot draft, one hosted send and one free reply across both inboxes
-PASS filtering, archive, pause, direct route, downgrade, funding, daily limit and saved draft
-PASS address creation, policy update, discard, JSON export, refresh and restored state
-PASS 8 responsive widths, dialogs, no unexpected network requests or browser errors
-```
-
-### Isolated React Native Web view
-
-```text
-PASS React Native Web screen on local client origin, reject nonlocal URL, owner connection, paid review, direct reply, clear session
-```
-
-## Mac prerelease · v0.1.0-lab.1
-
-The release uses a fresh Apple silicon build from the same pinned inputs and drivers as the original local kit. A neutral temporary build path keeps the operator's home directory out of the executable. Build paths affect the binary hash.
-
-- Release executable SHA-256 `3c89c2eee4313514ec7598c8444f95625d3c1876783ab5feaddda6c49beaae62`.
-- Boot pill SHA-256 `b4babd14e9f1acbdb421b3c31c215ee637ad6691b7e382b99c6fd8991e623708`.
-- The rebuilt runtime passed the five ledger cases and the twelve transport checks above. The four offline diagnostic tests also passed. The IPv6 planner passed all four routing modes and input checks at 320, 390, 520, 755, 840, 1024 and 1380 pixels with no outgoing HTTP requests.
-- See the [network observations](docs/diagnostics/README.md) for the separate DNS and connection attempts. Public SMTP delivery, hosted deployment, and inbox placement remain open.
+The synthetic MX and MIME fixtures are independent local tests. They provide no evidence of Gmail, Outlook.com or Microsoft 365 delivery, inbox placement or public IPv6 routing. The [hosted pilot checklist](docs/hosted-pilot.md) covers those checks. The full Tlon application, physical iOS and Android file pickers, and OS share dialogs remain untested. This development kit is restricted to loopback.

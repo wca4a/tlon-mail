@@ -11,6 +11,7 @@ import ssl
 import threading
 
 from protocol.delivery import client
+from protocol.files import MAX_LINES, MAX_WIRE, sha
 from protocol.message import address, read_wire, verify_wire
 from protocol.planets import HOSTED, GARDEN
 from .ledger import digest
@@ -36,7 +37,7 @@ def pipe_ipv4(a,planet):
     # TCP forwarding only. It never sees SMTP or the TLS keys.
     with socket.create_connection((planet.ip,planet.port),timeout=8) as b:
         for _ in range(500):
-            ready,_,_=select.select([a,b],[],[],20)
+            ready,_,_=select.select([a,b],[],[],180)
             if not ready: return
             for source in ready:
                 data=source.recv(16384)
@@ -104,12 +105,12 @@ class Session(socketserver.BaseRequestHandler):
                 if self.line().upper()!="DATA": return self.reply("503 One recipient only")
                 self.reply("354 Send message")
                 buf=bytearray()
-                for _ in range(257):
+                for _ in range(MAX_LINES+1):
                     line=self.line()
                     if line==".": break
                     if line.startswith("."): line=line[1:]
                     buf.extend(line.encode("ascii")+b"\r\n")
-                    if len(buf)>16384: return self.reply("552 Too large")
+                    if len(buf)>MAX_WIRE: return self.reply("552 Too large")
                 else: return self.reply("552 Too many lines")
                 raw=bytes(buf)
                 if self.is_relay:
@@ -138,10 +139,11 @@ class Network:
         mail=BytesParser(policy=email.policy.default).parsebytes(raw)
         if str(mail["From"])!=sender or str(mail["To"])!=target: return False
         parts=read_wire(raw.decode("ascii"))
-        found=re.fullmatch(r"<mail-(out-[0-9.]+)@"+re.escape(HOSTED)+">",parts["mid"])
+        found=re.fullmatch(r"<mail-(out-[0-9.]+-[a-f0-9]{24})@"+re.escape(HOSTED)+">",parts["mid"])
         if not found: return False
         subject=next(value for name,value in mail.raw_items() if name.lower()=="subject")
-        proof=digest(sender,found[1],target,subject,parts["body"],parts["parent"])
+        bundle=sha(raw.split(b"\r\n\r\n",1)[1]) if mail.is_multipart() else ""
+        proof=digest(sender,found[1],target,subject,parts["body"],parts["parent"],bundle)
         return self.ledger.forward(found[1],proof)
     @contextlib.contextmanager
     def running(self):

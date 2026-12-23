@@ -9,13 +9,27 @@ type Box = {
   mode: 'off' | 'receive' | 'review';
   epoch: string;
 };
+export type Upload = { name: string; size: number; type: string; data: string };
+export type Attachment = Omit<Upload, 'data'> & { sha256: string };
+export type Download = Attachment & { data: string };
 export type Letter = {
+  attachments: Attachment[];
+  failureKind?: 'temporary' | 'permanent' | 'protocol' | 'local';
+  smtpPhase?: string;
+  smtpCode?: string;
   uid: string;
   box: string;
   peer: string;
   subject: string;
   body: string;
-  stage: 'inbox' | 'review' | 'accepted' | 'sending' | 'failed' | 'uncertain';
+  stage:
+    | 'inbox'
+    | 'review'
+    | 'accepted'
+    | 'queued'
+    | 'sending'
+    | 'failed'
+    | 'uncertain';
   rank: number;
   ts: number;
   author: string;
@@ -57,6 +71,8 @@ export type Draft = {
   uid?: string;
   version?: string;
   request: string;
+  retryOf?: string;
+  attachments: (Attachment | Upload)[];
 };
 type Form =
   | { op: 'snapshot'; scope?: Scope }
@@ -77,6 +93,7 @@ type Form =
       parent: string;
       version: string;
       confirm: 'send-once';
+      attachments: Attachment[];
       tier?: string;
       price: number;
     };
@@ -149,5 +166,50 @@ export function useLocalMail() {
     },
     [data?.scope]
   );
-  return { data, error, working, disconnect, call };
+  const download = useCallback(
+    async (row: Letter, index: number) => {
+      const auth = session.current;
+      const file = row.attachments[index];
+      if (!auth || !file || active.current) return;
+      active.current = true;
+      setWorking(true);
+      setError('');
+      try {
+        const result = await fetch(auth.url, {
+          method: 'POST',
+          credentials: 'omit',
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + auth.key,
+          },
+          body: JSON.stringify({
+            scope: data?.scope,
+            op: 'attachment',
+            box: row.box,
+            uid: row.uid,
+            index,
+            sha256: file.sha256,
+          }),
+        });
+        const next = (await result.json()) as Download & { error?: string };
+        if (auth !== session.current) return;
+        if (
+          !result.ok ||
+          next.sha256 !== file.sha256 ||
+          next.size !== file.size ||
+          next.name !== file.name ||
+          typeof next.data !== 'string'
+        ) {
+          throw Error(next.error ?? 'The file changed. Refresh and try again.');
+        }
+        return next;
+      } finally {
+        active.current = false;
+        setWorking(false);
+      }
+    },
+    [data?.scope]
+  );
+  return { data, error, working, disconnect, call, download };
 }

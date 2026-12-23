@@ -19,6 +19,7 @@ def client(ip,port,cert):
         smtp.ehlo()
         smtp.starttls(context=context)
         smtp.ehlo()
+        smtp.sock.settimeout(180)  # final DATA may include a durable large write
         yield smtp
     finally:
         smtp.close()

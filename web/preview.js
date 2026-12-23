@@ -49,13 +49,18 @@ function preview(req) {
      if(['read','unread'].includes(req.flag))row.unread=req.flag==='unread';
      if(req.flag==='discard'&&row.stage==='review')row.stage='discarded';
      break;
+   case 'attachment': {
+     const file=row?.attachments?.[req.index];
+     need(file&&file.sha256===req.sha256,'File unavailable.');
+     return file;
+   }
    case 'draft': {
      need(box?.mode==='review','Enable owner review for this mailbox.');
      const parts=req.to.split('@');
      need(parts.length===2&&valid(parts[0])&&parts[1]===s.peerDomain,'Choose an address at '+s.peerDomain+'.');
      if(req.uid)need(row?.stage==='review'&&row.version===req.version,'Draft changed. Review it again.');
      const rank=s.letters.length+1;
-     let out={box:req.box,uid:row?.uid||'out-'+rank,rank:row?.rank||rank,stage:'review',body:req.body,subject:req.subject,
+     let out={box:req.box,uid:row?.uid||'out-'+rank,rank:row?.rank||rank,stage:'review',body:req.body,subject:req.subject,attachments:req.attachments||[],
        ts:now,author:'owner',parent:req.parent,mid:'',peer:req.to,version:String(1+Number(row?.version||0)),
        unread:false,archived:false,epoch:box.epoch};
      if(row) Object.assign(row,out); else s.letters.push(out);
@@ -65,6 +70,7 @@ function preview(req) {
    case 'send': {
      need(req.confirm==='send-once'&&row?.stage==='review'&&row.version===req.version&&row.body===req.body&&
        row.subject===req.subject&&row.peer===req.to&&row.parent===req.parent,'Review this message again.');
+     need(JSON.stringify(req.attachments||[])===JSON.stringify(row.attachments||[]),'Review the files again.');
      need(box.mode==='review'&&box.epoch===row.epoch,'Mailbox permissions changed. Save a new version.');
      if(p){
        need(!p.paused,'Hosted sending is paused.');
@@ -82,7 +88,7 @@ function preview(req) {
      if(p){p.available--;p.spent++;counts()}
      const rank=other.letters.length+1;
      other.letters.push({box:to,uid:'native-'+rank,peer:row.box+'@'+s.domain,rank,stage:'inbox',subject:row.subject,body:row.body,
-       mid:row.mid,parent:row.parent,ts:now,author:'remote',unread:true,archived:false,version:'1',epoch:target.epoch});
+       mid:row.mid,parent:row.parent,attachments:row.attachments||[],ts:now,author:'remote',unread:true,archived:false,version:'1',epoch:target.epoch});
      break;
    }
    case 'export':return {archive:{version:1,planet:s.ship,domain:s.domain,boxes:s.boxes,letters:s.letters}};
@@ -93,6 +99,7 @@ function preview(req) {
    case 'tier':p.tier=req.tier;break;
    default:throw Error('Requires the local two-planet build.');
  }
- try{localStorage.setItem(cacheKey,JSON.stringify(cache))}catch{}
+ try{localStorage.setItem(cacheKey,JSON.stringify(cache))}
+ catch{throw Error('Preview storage is full. Try a smaller file or use the local planets.')}
  return JSON.parse(JSON.stringify({...s,letters:s.letters.filter(x=>x.stage!=='discarded'),...extra}));
 }

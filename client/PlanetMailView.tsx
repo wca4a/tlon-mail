@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 
+import { pickFiles, saveFile } from './mailFiles';
 import { type Draft, type Letter, useLocalMail } from './useLocalMail';
 
 type Folder = 'Inbox' | 'Drafts' | 'Sent' | 'Archive';
@@ -25,6 +26,7 @@ const empty = (box: string): Draft => ({
   subject: '',
   parent: '',
   body: '',
+  attachments: [],
   request: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
 });
 function Action({
@@ -52,19 +54,42 @@ function Action({
 }
 
 export function PlanetMailView({ onBack }: { onBack: () => void }) {
-  const { data, working, error, call, disconnect } = useLocalMail();
+  const {
+    data,
+    working: busy,
+    error,
+    call,
+    disconnect,
+    download,
+  } = useLocalMail();
+  const [fileError, setFileError] = useState('');
+  const [fileBusy, setFileBusy] = useState(false);
+  const working = busy || fileBusy;
   const [link, setLink] = useState('');
   const [folder, setFolder] = useState<Folder>('Inbox');
   const [selected, setSelected] = useState('');
   const [draft, setDraft] = useState<Draft>();
   const [query, setQuery] = useState('');
+  const [visible, setVisible] = useState(50);
+  useEffect(() => {
+    if (
+      draft ||
+      working ||
+      !data?.letters.some((m) => m.stage === 'sending' || m.stage === 'queued')
+    )
+      return;
+    const timer = setTimeout(() => {
+      void call({ op: 'snapshot' });
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [call, data, draft, working]);
   const row = data?.letters.find((r) => r.uid === selected);
   const canDraft = data?.boxes.filter((b) => b.mode === 'review') ?? [];
   const rows = (data?.letters ?? [])
     .filter(
       (x) =>
         belongs(x, folder) &&
-        [x.peer, x.subject, x.box, x.body]
+        [x.peer, x.subject, x.box, x.body, ...x.attachments.map((a) => a.name)]
           .join(' ')
           .toLowerCase()
           .includes(query.toLowerCase())
@@ -88,6 +113,7 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
       !plan.available ||
       plan.today >= plan.daily ||
       plan.month >= plan.monthly);
+  const canReply = row && canDraft.some((b) => b.id === row.box);
   const canSend =
     row &&
     data?.boxes.some(
@@ -95,8 +121,10 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
     );
   function reset(next: Folder) {
     setSelected('');
+    setFileError('');
     setDraft(undefined);
     setQuery('');
+    setVisible(50);
     setFolder(next);
   }
   async function connect() {
@@ -128,6 +156,7 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
       subject: row.subject,
       parent: row.parent,
       body: row.body,
+      attachments: row.attachments,
       tier: plan?.tier,
       price: plan?.price ?? 0,
     });
@@ -157,7 +186,46 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
     )
       reset('Inbox');
   }
+  async function pick() {
+    if (!draft || working) return;
+    setFileError('');
+    setFileBusy(true);
+    try {
+      const used = draft.attachments.reduce((n, a) => n + a.size, 0);
+      const items = await pickFiles(
+        8 - draft.attachments.length,
+        1048576 - used
+      );
+      setDraft((current) =>
+        current
+          ? { ...current, attachments: [...current.attachments, ...items] }
+          : current
+      );
+    } catch (e) {
+      setFileError(
+        e instanceof Error ? e.message : 'Unable to read these files.'
+      );
+    } finally {
+      setFileBusy(false);
+    }
+  }
+  async function getFile(m: Letter, index: number) {
+    if (working) return;
+    setFileError('');
+    setFileBusy(true);
+    try {
+      const file = await download(m, index);
+      if (file) await saveFile(file);
+    } catch (e) {
+      if (!(e instanceof Error && /cancel/i.test(e.message)))
+        setFileError(e instanceof Error ? e.message : 'Download failed.');
+    } finally {
+      setFileBusy(false);
+    }
+  }
   function write(m?: Letter) {
+    setFileError('');
+    if (m && !['review', 'failed', 'inbox'].includes(m.stage)) return;
     const first = canDraft[0];
     if (!first) return;
     const base = empty(m?.box ?? first.id);
@@ -166,12 +234,16 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
       return;
     }
     const edit = m.stage === 'review';
+    const retry = m.stage === 'failed';
+    const copy = edit || retry;
     setDraft({
       ...base,
       to: m.peer,
-      subject: edit ? m.subject : 'Re: ' + m.subject.replace(/^(re:\s*)+/i, ''),
-      parent: edit ? m.parent : m.mid,
-      body: edit ? m.body : '',
+      subject: copy ? m.subject : 'Re: ' + m.subject.replace(/^(re:\s*)+/i, ''),
+      parent: copy ? m.parent : m.mid,
+      body: copy ? m.body : '',
+      attachments: copy ? m.attachments : [],
+      ...(retry ? { retryOf: m.uid } : {}),
       ...(edit ? { uid: m.uid, version: m.version } : {}),
     });
   }
@@ -201,9 +273,9 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.body}
       >
-        {error ? (
+        {error || fileError ? (
           <Text accessibilityRole="alert" style={styles.error}>
-            {error}
+            {fileError || error}
           </Text>
         ) : null}
         {!data ? (
@@ -235,7 +307,7 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
             <Text style={styles.meta}>
               From {draft.box}@{data.domain}
             </Text>
-            {!draft.uid && !draft.parent ? (
+            {!draft.uid && !draft.parent && !draft.retryOf ? (
               <View style={styles.line}>
                 {canDraft.map((b) => (
                   <Action
@@ -254,7 +326,7 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
               placeholder={'To · ' + data.peerDomain}
               keyboardType="email-address"
               value={draft.to}
-              editable={!draft.parent && !working}
+              editable={(!draft.parent || !!draft.retryOf) && !working}
               style={styles.input}
               onChangeText={(to) => setDraft({ ...draft, to })}
             />
@@ -275,6 +347,31 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
               style={[styles.input, styles.bodyInput]}
               onChangeText={(body) => setDraft({ ...draft, body })}
             />
+            {draft.attachments.map((a, i) => (
+              <View key={i} style={styles.section}>
+                <Text style={styles.meta}>
+                  {a.name} · {a.size} bytes
+                </Text>
+                <Action
+                  name={'Remove ' + a.name}
+                  disabled={working}
+                  go={() =>
+                    setDraft({
+                      ...draft,
+                      attachments: draft.attachments.filter((_, j) => j !== i),
+                    })
+                  }
+                />
+              </View>
+            ))}
+            <View style={styles.line}>
+              <Action
+                name="Attach files"
+                go={pick}
+                disabled={working || draft.attachments.length >= 8}
+              />
+              <Text style={styles.meta}>8 files · 1 MiB total</Text>
+            </View>
             <Action name="Save and review" go={save} solid disabled={working} />
           </View>
         ) : row ? (
@@ -289,6 +386,21 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
             <Text selectable style={styles.message}>
               {row.body}
             </Text>
+            {row.attachments.map((a, i) => (
+              <View key={i} style={styles.section}>
+                <Text selectable style={styles.message}>
+                  {a.name}
+                </Text>
+                <Text selectable style={styles.meta}>
+                  {a.type} · {a.size} bytes{'\n'}SHA-256 {a.sha256}
+                </Text>
+                <Action
+                  name={'Download ' + a.name}
+                  go={() => getFile(row, i)}
+                  disabled={working}
+                />
+              </View>
+            ))}
             {row.stage === 'review' ? (
               <>
                 <Text style={styles.meta}>
@@ -327,7 +439,17 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
                 <Text style={styles.meta}>
                   {row.stage === 'accepted'
                     ? 'Accepted by the other planet'
-                    : row.stage}
+                    : row.stage === 'uncertain'
+                      ? 'Delivery unconfirmed. Check the destination before sending again.'
+                      : row.stage}
+                  {row.failureKind === 'temporary'
+                    ? ' · Temporary refusal. Try again later.'
+                    : row.failureKind === 'permanent'
+                      ? ' · Permanent refusal. Check the recipient.'
+                      : ''}
+                  {row.smtpPhase
+                    ? ' · SMTP ' + row.smtpPhase + ' · ' + row.smtpCode
+                    : ''}
                 </Text>
                 <View style={styles.line}>
                   {related ? (
@@ -337,7 +459,14 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
                       solid
                       disabled={working}
                     />
-                  ) : row.stage === 'inbox' && canSend ? (
+                  ) : row.stage === 'failed' && canReply ? (
+                    <Action
+                      name="Edit and retry"
+                      go={() => write(row)}
+                      solid
+                      disabled={working}
+                    />
+                  ) : row.stage === 'inbox' && canReply ? (
                     <Action
                       name="Reply"
                       go={() => write(row)}
@@ -405,7 +534,7 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
             {rows.length === 0 ? (
               <Text style={styles.meta}>No messages in this view.</Text>
             ) : null}
-            {rows.map((m) => (
+            {rows.slice(0, visible).map((m) => (
               <Pressable
                 key={m.uid}
                 accessibilityRole="button"
@@ -426,6 +555,9 @@ export function PlanetMailView({ onBack }: { onBack: () => void }) {
                 </Text>
               </Pressable>
             ))}
+            {rows.length > visible ? (
+              <Action name="Show more" go={() => setVisible(visible + 50)} />
+            ) : null}
           </View>
         )}
       </ScrollView>

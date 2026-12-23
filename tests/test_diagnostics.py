@@ -34,6 +34,10 @@ class Diagnostics(unittest.TestCase):
 
     def test_tls_handshake_has_no_envelope(self):
         class FakeTLS:
+            def getsockname(self):
+                return ("2001:db8::1", 12345, 0, 0)
+            def getpeername(self):
+                return ("2001:4860:4860::8888", 25, 0, 0)
             def version(self):
                 return "TLSv1.3"
             def makefile(self, *args):
@@ -44,8 +48,8 @@ class Diagnostics(unittest.TestCase):
                 pass
         import io
         sent = []
-        replies = (b"220 hello\r\n250-mx.example.org\r\n250 STARTTLS\r\n220 upgrade\r\n"
-                   b"250 ready\r\n221 bye\r\n")
+        replies = (b"220-hello\r\n220 ready\r\n250-mx.example.org\r\n250-STARTTLS\r\n250 SIZE 5000000\r\n220 upgrade\r\n"
+                   b"250-mx.example.org\r\n250 SIZE 5000000\r\n221 bye\r\n")
         source = io.BytesIO(replies)
         peer = FakeTLS()
         ctx = mock.MagicMock()
@@ -56,6 +60,9 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(sent, [b"ehlo", b"starttls", b"ehlo", b"quit"])
         self.assertEqual(result["phase"], "verified")
         self.assertIs(result["mail_submitted"], False)
+        self.assertEqual((result["source_ip"],result["source_port"]),("2001:db8::1",12345))
+        self.assertEqual((result["peer_ip"],result["peer_port"]),(result["selected_ip"],25))
+        self.assertEqual(result["probe"],"network-only")
         ctx.wrap_socket.assert_called_once_with(peer, server_hostname="mx.example.org")
 
     def test_saved_results(self):

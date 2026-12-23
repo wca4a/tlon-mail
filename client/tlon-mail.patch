@@ -235,8 +235,8 @@ diff --git a/packages/app/features/mail/PlanetMailView.tsx b/packages/app/featur
 new file mode 100644
 --- /dev/null
 +++ b/packages/app/features/mail/PlanetMailView.tsx
-@@ -0,0 +1,494 @@
-+import { useState } from 'react';
+@@ -0,0 +1,626 @@
++import { useEffect, useState } from 'react';
 +import {
 +  Pressable,
 +  ScrollView,
@@ -246,6 +246,7 @@ new file mode 100644
 +  View,
 +} from 'react-native';
 +
++import { pickFiles, saveFile } from './mailFiles';
 +import { type Draft, type Letter, useLocalMail } from './useLocalMail';
 +
 +type Folder = 'Inbox' | 'Drafts' | 'Sent' | 'Archive';
@@ -263,6 +264,7 @@ new file mode 100644
 +  subject: '',
 +  parent: '',
 +  body: '',
++  attachments: [],
 +  request: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
 +});
 +function Action({
@@ -290,19 +292,42 @@ new file mode 100644
 +}
 +
 +export function PlanetMailView({ onBack }: { onBack: () => void }) {
-+  const { data, working, error, call, disconnect } = useLocalMail();
++  const {
++    data,
++    working: busy,
++    error,
++    call,
++    disconnect,
++    download,
++  } = useLocalMail();
++  const [fileError, setFileError] = useState('');
++  const [fileBusy, setFileBusy] = useState(false);
++  const working = busy || fileBusy;
 +  const [link, setLink] = useState('');
 +  const [folder, setFolder] = useState<Folder>('Inbox');
 +  const [selected, setSelected] = useState('');
 +  const [draft, setDraft] = useState<Draft>();
 +  const [query, setQuery] = useState('');
++  const [visible, setVisible] = useState(50);
++  useEffect(() => {
++    if (
++      draft ||
++      working ||
++      !data?.letters.some((m) => m.stage === 'sending' || m.stage === 'queued')
++    )
++      return;
++    const timer = setTimeout(() => {
++      void call({ op: 'snapshot' });
++    }, 2000);
++    return () => clearTimeout(timer);
++  }, [call, data, draft, working]);
 +  const row = data?.letters.find((r) => r.uid === selected);
 +  const canDraft = data?.boxes.filter((b) => b.mode === 'review') ?? [];
 +  const rows = (data?.letters ?? [])
 +    .filter(
 +      (x) =>
 +        belongs(x, folder) &&
-+        [x.peer, x.subject, x.box, x.body]
++        [x.peer, x.subject, x.box, x.body, ...x.attachments.map((a) => a.name)]
 +          .join(' ')
 +          .toLowerCase()
 +          .includes(query.toLowerCase())
@@ -326,6 +351,7 @@ new file mode 100644
 +      !plan.available ||
 +      plan.today >= plan.daily ||
 +      plan.month >= plan.monthly);
++  const canReply = row && canDraft.some((b) => b.id === row.box);
 +  const canSend =
 +    row &&
 +    data?.boxes.some(
@@ -333,8 +359,10 @@ new file mode 100644
 +    );
 +  function reset(next: Folder) {
 +    setSelected('');
++    setFileError('');
 +    setDraft(undefined);
 +    setQuery('');
++    setVisible(50);
 +    setFolder(next);
 +  }
 +  async function connect() {
@@ -366,6 +394,7 @@ new file mode 100644
 +      subject: row.subject,
 +      parent: row.parent,
 +      body: row.body,
++      attachments: row.attachments,
 +      tier: plan?.tier,
 +      price: plan?.price ?? 0,
 +    });
@@ -395,7 +424,46 @@ new file mode 100644
 +    )
 +      reset('Inbox');
 +  }
++  async function pick() {
++    if (!draft || working) return;
++    setFileError('');
++    setFileBusy(true);
++    try {
++      const used = draft.attachments.reduce((n, a) => n + a.size, 0);
++      const items = await pickFiles(
++        8 - draft.attachments.length,
++        1048576 - used
++      );
++      setDraft((current) =>
++        current
++          ? { ...current, attachments: [...current.attachments, ...items] }
++          : current
++      );
++    } catch (e) {
++      setFileError(
++        e instanceof Error ? e.message : 'Unable to read these files.'
++      );
++    } finally {
++      setFileBusy(false);
++    }
++  }
++  async function getFile(m: Letter, index: number) {
++    if (working) return;
++    setFileError('');
++    setFileBusy(true);
++    try {
++      const file = await download(m, index);
++      if (file) await saveFile(file);
++    } catch (e) {
++      if (!(e instanceof Error && /cancel/i.test(e.message)))
++        setFileError(e instanceof Error ? e.message : 'Download failed.');
++    } finally {
++      setFileBusy(false);
++    }
++  }
 +  function write(m?: Letter) {
++    setFileError('');
++    if (m && !['review', 'failed', 'inbox'].includes(m.stage)) return;
 +    const first = canDraft[0];
 +    if (!first) return;
 +    const base = empty(m?.box ?? first.id);
@@ -404,12 +472,16 @@ new file mode 100644
 +      return;
 +    }
 +    const edit = m.stage === 'review';
++    const retry = m.stage === 'failed';
++    const copy = edit || retry;
 +    setDraft({
 +      ...base,
 +      to: m.peer,
-+      subject: edit ? m.subject : 'Re: ' + m.subject.replace(/^(re:\s*)+/i, ''),
-+      parent: edit ? m.parent : m.mid,
-+      body: edit ? m.body : '',
++      subject: copy ? m.subject : 'Re: ' + m.subject.replace(/^(re:\s*)+/i, ''),
++      parent: copy ? m.parent : m.mid,
++      body: copy ? m.body : '',
++      attachments: copy ? m.attachments : [],
++      ...(retry ? { retryOf: m.uid } : {}),
 +      ...(edit ? { uid: m.uid, version: m.version } : {}),
 +    });
 +  }
@@ -439,9 +511,9 @@ new file mode 100644
 +        keyboardShouldPersistTaps="handled"
 +        contentContainerStyle={styles.body}
 +      >
-+        {error ? (
++        {error || fileError ? (
 +          <Text accessibilityRole="alert" style={styles.error}>
-+            {error}
++            {fileError || error}
 +          </Text>
 +        ) : null}
 +        {!data ? (
@@ -473,7 +545,7 @@ new file mode 100644
 +            <Text style={styles.meta}>
 +              From {draft.box}@{data.domain}
 +            </Text>
-+            {!draft.uid && !draft.parent ? (
++            {!draft.uid && !draft.parent && !draft.retryOf ? (
 +              <View style={styles.line}>
 +                {canDraft.map((b) => (
 +                  <Action
@@ -492,7 +564,7 @@ new file mode 100644
 +              placeholder={'To · ' + data.peerDomain}
 +              keyboardType="email-address"
 +              value={draft.to}
-+              editable={!draft.parent && !working}
++              editable={(!draft.parent || !!draft.retryOf) && !working}
 +              style={styles.input}
 +              onChangeText={(to) => setDraft({ ...draft, to })}
 +            />
@@ -513,6 +585,31 @@ new file mode 100644
 +              style={[styles.input, styles.bodyInput]}
 +              onChangeText={(body) => setDraft({ ...draft, body })}
 +            />
++            {draft.attachments.map((a, i) => (
++              <View key={i} style={styles.section}>
++                <Text style={styles.meta}>
++                  {a.name} · {a.size} bytes
++                </Text>
++                <Action
++                  name={'Remove ' + a.name}
++                  disabled={working}
++                  go={() =>
++                    setDraft({
++                      ...draft,
++                      attachments: draft.attachments.filter((_, j) => j !== i),
++                    })
++                  }
++                />
++              </View>
++            ))}
++            <View style={styles.line}>
++              <Action
++                name="Attach files"
++                go={pick}
++                disabled={working || draft.attachments.length >= 8}
++              />
++              <Text style={styles.meta}>8 files · 1 MiB total</Text>
++            </View>
 +            <Action name="Save and review" go={save} solid disabled={working} />
 +          </View>
 +        ) : row ? (
@@ -527,6 +624,21 @@ new file mode 100644
 +            <Text selectable style={styles.message}>
 +              {row.body}
 +            </Text>
++            {row.attachments.map((a, i) => (
++              <View key={i} style={styles.section}>
++                <Text selectable style={styles.message}>
++                  {a.name}
++                </Text>
++                <Text selectable style={styles.meta}>
++                  {a.type} · {a.size} bytes{'\n'}SHA-256 {a.sha256}
++                </Text>
++                <Action
++                  name={'Download ' + a.name}
++                  go={() => getFile(row, i)}
++                  disabled={working}
++                />
++              </View>
++            ))}
 +            {row.stage === 'review' ? (
 +              <>
 +                <Text style={styles.meta}>
@@ -565,7 +677,17 @@ new file mode 100644
 +                <Text style={styles.meta}>
 +                  {row.stage === 'accepted'
 +                    ? 'Accepted by the other planet'
-+                    : row.stage}
++                    : row.stage === 'uncertain'
++                      ? 'Delivery unconfirmed. Check the destination before sending again.'
++                      : row.stage}
++                  {row.failureKind === 'temporary'
++                    ? ' · Temporary refusal. Try again later.'
++                    : row.failureKind === 'permanent'
++                      ? ' · Permanent refusal. Check the recipient.'
++                      : ''}
++                  {row.smtpPhase
++                    ? ' · SMTP ' + row.smtpPhase + ' · ' + row.smtpCode
++                    : ''}
 +                </Text>
 +                <View style={styles.line}>
 +                  {related ? (
@@ -575,7 +697,14 @@ new file mode 100644
 +                      solid
 +                      disabled={working}
 +                    />
-+                  ) : row.stage === 'inbox' && canSend ? (
++                  ) : row.stage === 'failed' && canReply ? (
++                    <Action
++                      name="Edit and retry"
++                      go={() => write(row)}
++                      solid
++                      disabled={working}
++                    />
++                  ) : row.stage === 'inbox' && canReply ? (
 +                    <Action
 +                      name="Reply"
 +                      go={() => write(row)}
@@ -643,7 +772,7 @@ new file mode 100644
 +            {rows.length === 0 ? (
 +              <Text style={styles.meta}>No messages in this view.</Text>
 +            ) : null}
-+            {rows.map((m) => (
++            {rows.slice(0, visible).map((m) => (
 +              <Pressable
 +                key={m.uid}
 +                accessibilityRole="button"
@@ -664,6 +793,9 @@ new file mode 100644
 +                </Text>
 +              </Pressable>
 +            ))}
++            {rows.length > visible ? (
++              <Action name="Show more" go={() => setVisible(visible + 50)} />
++            ) : null}
 +          </View>
 +        )}
 +      </ScrollView>
@@ -734,7 +866,7 @@ diff --git a/packages/app/features/mail/useLocalMail.ts b/packages/app/features/
 new file mode 100644
 --- /dev/null
 +++ b/packages/app/features/mail/useLocalMail.ts
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,215 @@
 +import { useCallback, useRef, useState } from 'react';
 +
 +// This development-only adapter never reads Tlon authentication or writes
@@ -746,13 +878,27 @@ new file mode 100644
 +  mode: 'off' | 'receive' | 'review';
 +  epoch: string;
 +};
++export type Upload = { name: string; size: number; type: string; data: string };
++export type Attachment = Omit<Upload, 'data'> & { sha256: string };
++export type Download = Attachment & { data: string };
 +export type Letter = {
++  attachments: Attachment[];
++  failureKind?: 'temporary' | 'permanent' | 'protocol' | 'local';
++  smtpPhase?: string;
++  smtpCode?: string;
 +  uid: string;
 +  box: string;
 +  peer: string;
 +  subject: string;
 +  body: string;
-+  stage: 'inbox' | 'review' | 'accepted' | 'sending' | 'failed' | 'uncertain';
++  stage:
++    | 'inbox'
++    | 'review'
++    | 'accepted'
++    | 'queued'
++    | 'sending'
++    | 'failed'
++    | 'uncertain';
 +  rank: number;
 +  ts: number;
 +  author: string;
@@ -794,6 +940,8 @@ new file mode 100644
 +  uid?: string;
 +  version?: string;
 +  request: string;
++  retryOf?: string;
++  attachments: (Attachment | Upload)[];
 +};
 +type Form =
 +  | { op: 'snapshot'; scope?: Scope }
@@ -814,6 +962,7 @@ new file mode 100644
 +      parent: string;
 +      version: string;
 +      confirm: 'send-once';
++      attachments: Attachment[];
 +      tier?: string;
 +      price: number;
 +    };
@@ -886,5 +1035,175 @@ new file mode 100644
 +    },
 +    [data?.scope]
 +  );
-+  return { data, error, working, disconnect, call };
++  const download = useCallback(
++    async (row: Letter, index: number) => {
++      const auth = session.current;
++      const file = row.attachments[index];
++      if (!auth || !file || active.current) return;
++      active.current = true;
++      setWorking(true);
++      setError('');
++      try {
++        const result = await fetch(auth.url, {
++          method: 'POST',
++          credentials: 'omit',
++          redirect: 'error',
++          headers: {
++            'Content-Type': 'application/json',
++            Authorization: 'Bearer ' + auth.key,
++          },
++          body: JSON.stringify({
++            scope: data?.scope,
++            op: 'attachment',
++            box: row.box,
++            uid: row.uid,
++            index,
++            sha256: file.sha256,
++          }),
++        });
++        const next = (await result.json()) as Download & { error?: string };
++        if (auth !== session.current) return;
++        if (
++          !result.ok ||
++          next.sha256 !== file.sha256 ||
++          next.size !== file.size ||
++          next.name !== file.name ||
++          typeof next.data !== 'string'
++        ) {
++          throw Error(next.error ?? 'The file changed. Refresh and try again.');
++        }
++        return next;
++      } finally {
++        active.current = false;
++        setWorking(false);
++      }
++    },
++    [data?.scope]
++  );
++  return { data, error, working, disconnect, call, download };
++}
+diff --git a/packages/app/features/mail/mailFiles.ts b/packages/app/features/mail/mailFiles.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/app/features/mail/mailFiles.ts
+@@ -0,0 +1,60 @@
++import { type Upload, type Download } from './useLocalMail';
++
++// React Native Web uses the browser's built-in picker and download UI.
++export function pickFiles(limit: number, remaining: number): Promise<Upload[]> {
++  return new Promise((resolve, reject) => {
++    const input = document.createElement('input');
++    input.type = 'file';
++    input.multiple = true;
++    input.oncancel = () => resolve([]);
++    input.onchange = async () => {
++      const files = Array.from(input.files ?? []);
++      if (
++        files.length > limit ||
++        files.reduce((n, f) => n + f.size, 0) > remaining
++      ) {
++        reject(Error('Attach up to 8 files totaling 1 MiB.'));
++        return;
++      }
++      try {
++        const uploads = await Promise.all(
++          files.map(async (f) => {
++            const data = await new Promise<string>((done, fail) => {
++              const reader = new FileReader();
++              reader.onerror = () => fail(Error('Could not read the file.'));
++              reader.onload = () => done(String(reader.result).split(',')[1]);
++              reader.readAsDataURL(f);
++            });
++            return {
++              name: f.name.normalize('NFC'),
++              size: f.size,
++              type: f.type || 'application/octet-stream',
++              data,
++            };
++          })
++        );
++        resolve(uploads);
++      } catch (e) {
++        reject(e);
++      }
++    };
++    input.click();
++  });
++}
++
++export async function saveFile(file: Download): Promise<void> {
++  const data = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
++  const hash = Array.from(
++    new Uint8Array(await crypto.subtle.digest('SHA-256', data)),
++    (b) => b.toString(16).padStart(2, '0')
++  ).join('');
++  if (hash !== file.sha256 || data.length !== file.size)
++    throw Error('The file changed.');
++  const a = document.createElement('a');
++  a.href = URL.createObjectURL(
++    new Blob([data], { type: 'application/octet-stream' })
++  );
++  a.download = file.name;
++  a.click();
++  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
++}
+diff --git a/packages/app/features/mail/mailFiles.native.ts b/packages/app/features/mail/mailFiles.native.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/app/features/mail/mailFiles.native.ts
+@@ -0,0 +1,55 @@
++import * as DocumentPicker from 'expo-document-picker';
++import { Directory, File, Paths } from 'expo-file-system';
++import { Platform, Share } from 'react-native';
++
++import { type Upload, type Download } from './useLocalMail';
++
++export async function pickFiles(
++  limit: number,
++  remaining: number
++): Promise<Upload[]> {
++  const picked = await DocumentPicker.getDocumentAsync({
++    multiple: true,
++    copyToCacheDirectory: true,
++  });
++  if (picked.canceled) return [];
++  const files = picked.assets.map((asset) => ({
++    asset,
++    file: new File(asset.uri),
++  }));
++  if (
++    files.length > limit ||
++    files.reduce((n, f) => n + f.file.size, 0) > remaining
++  ) {
++    throw Error('Attach up to 8 files totaling 1 MiB.');
++  }
++  return Promise.all(
++    files.map(async ({ asset, file }) => ({
++      name: asset.name.normalize('NFC'),
++      size: file.size,
++      type: asset.mimeType || 'application/octet-stream',
++      data: await file.base64(),
++    }))
++  );
++}
++
++export async function saveFile(file: Download): Promise<void> {
++  if (!file.name || /[\\/]/.test(file.name) || file.name.startsWith('.')) {
++    throw Error('Invalid file name.');
++  }
++  if (Platform.OS === 'android') {
++    const directory = await Directory.pickDirectoryAsync();
++    const target = directory.createFile(file.name, 'application/octet-stream');
++    target.write(file.data, { encoding: 'base64' });
++    return;
++  }
++  const folder = new Directory(Paths.cache, 'mail-' + Date.now().toString(36));
++  folder.create();
++  try {
++    const target = new File(folder, file.name);
++    target.write(file.data, { encoding: 'base64' });
++    await Share.share({ url: target.uri });
++  } finally {
++    if (folder.exists) folder.delete();
++  }
 +}

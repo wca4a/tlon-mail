@@ -17,13 +17,14 @@ function when(ts) {
  return date.toDateString()===today.toDateString()?'Yesterday':date.toLocaleDateString('en-US',{month:'short',day:'numeric'});
 }
 let token='',scope='hosted',data,folder='inbox',filter='',unreadOnly=false,query='',selected='',drawer=false,narrowOpen=false;
+let listLimit=50;
 let pending=false,draftEdit=null,approval=null,timer=null,panel=null;
 const folders={inbox:['Inbox','inbox'],drafts:['Drafts','draft'],sent:['Sent','send'],archive:['Archive','archive']};
 const selectedMsg=()=>data.letters.find(m=>m.uid===selected);
 const boxBy=b=>data.boxes.find(x=>x.id===b);
 const myAddr=b=>b+'@'+data.domain;
 const modeName={off:'Off',receive:'Receive only',review:'Owner approval'};
-const stageName={accepted:'Accepted',review:'Draft',inbox:'Inbox',failed:'Declined',uncertain:'Unconfirmed',sending:'Sending'};
+const stageName={accepted:'Accepted',review:'Draft',inbox:'Inbox',failed:'Failed',queued:'Queued',uncertain:'Unconfirmed',sending:'Sending'};
 const desktop=()=>window.matchMedia('(min-width: 801px)').matches;
 function button(action,label,content,cls='',attrs=''){
  return `<button type="button" data-act="${e(action)}" aria-label="${e(label)}" class="${cls}" ${attrs}>${content}</button>`;
@@ -50,7 +51,13 @@ async function api(op,props={}){
  if(!token)throw Error('Open the private link printed by the mail launcher.');
  const result=await fetch('/api',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(req)});
  const response=await result.json();
- if(!result.ok)throw Error(response.error||'Could not contact the planet.');
+ if(!result.ok){
+   if(op==='send'&&result.status===409&&response.stage){
+     const current=await api('snapshot');
+     return {...current,uid:response.uid,stage:response.stage};
+   }
+   throw Error(response.error||'Could not contact the planet.');
+ }
  return response;
 }
 function getRows(){
@@ -63,7 +70,7 @@ function getRows(){
      if(m.archived)return false;
      return folder==='inbox'?m.stage==='inbox':folder==='drafts'?m.stage==='review':!['inbox','review'].includes(m.stage);
    }
-   return [sender(m),m.peer,m.subject,m.body,m.box].join('\n').toLowerCase().includes(lower);
+   return [sender(m),m.peer,m.subject,m.body,m.box,...(m.attachments||[]).map(a=>a.name)].join('\n').toLowerCase().includes(lower);
  }).sort((a,b)=>b.rank-a.rank);
 }
 function count(folderName){
@@ -102,7 +109,7 @@ function listRow(m){
  return button('select',title+' · '+m.subject,`<span class="itemName">${m.unread?'<span class="dot"></span>':''}<b>${e(title)}</b><time>${e(when(m.ts))}</time></span>
   <span class="itemSubject">${e(m.subject||'(No subject)')}</span>
   <span class="itemBody">${e(m.body.trim().replace(/\n+/g,' '))}</span>
-  <span class="itemBox">${badge(m.box,16)}${e(nameOf(m.box))}${hasReply?'<em>'+I('edit',12)+' Draft reply</em>':tag}</span>`,
+  <span class="itemBox">${badge(m.box,16)}${e(nameOf(m.box))}${m.attachments?.length?' · '+m.attachments.length+' file'+(m.attachments.length===1?'':'s'):''}${hasReply?'<em>'+I('edit',12)+' Draft reply</em>':tag}</span>`,
  'mailitem '+(active?'active ':'')+(m.unread?'unread':''),'data-uid="'+e(m.uid)+'" aria-current="'+active+'"');
 }
 function emptyList(){
@@ -124,7 +131,7 @@ function list(){
     <span class="hamburger">${tool('compose','New message','compose')}</span>
   </header>
   <div class="searchbox">${I('search',16)}<input type="search" id="search" autocomplete="off" aria-label="Search mail" placeholder="Search mail" value="${e(query)}"><kbd>/</kbd></div>
-  <div class="items" id="items">${rows.length?rows.map(listRow).join(''):emptyList()}</div>
+  <div class="items" id="items">${rows.length?rows.slice(0,listLimit).map(listRow).join('')+(rows.length>listLimit?button('more','Show more','Show more','btn pale'):''):emptyList()}</div>
  </section>`
 }
 function thread(m){
@@ -144,17 +151,62 @@ function thread(m){
  }
  return data.letters.filter(x=>linked.has(x.uid)).sort((a,b)=>a.rank-b.rank);
 }
+const fileBytes=n=>n>=1048576?(n/1048576).toFixed(1)+' MiB':n>=1024?(n/1024).toFixed(1)+' KiB':n+' B';
+function fileList(m,edit=false){
+ const files=m.attachments||[];
+ if(!files.length)return '';
+ return `<div class="attachments">${files.map((a,i)=>`<div class="fileRow">
+    <div><b dir="auto">${e(a.name)}</b><small>${e(a.type)} · ${fileBytes(a.size)}</small>
+    ${a.sha256?`<details><summary>SHA-256</summary><code>${e(a.sha256)}</code></details>`:''}</div>
+    ${edit?tool('removeFile','Remove '+a.name,'close','data-key="'+i+'"'):
+      tool('download','Download '+a.name,'download','data-key="'+i+'" data-uid="'+e(m.uid)+'"')}
+   </div>`).join('')}</div>`;
+}
+async function attachFiles(input){
+ const added=Array.from(input.files);
+ const current=draftEdit;
+ const all=[...current.attachments,...added];
+ if(all.length>8||all.reduce((sum,f)=>sum+f.size,0)>1048576)throw Error('Attach up to 8 files totaling 1 MiB.');
+ const uploads=await Promise.all(added.map(async f=>{
+   const content=await f.arrayBuffer();
+   const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',content)),b=>b.toString(16).padStart(2,'0')).join('');
+   const data=await new Promise((resolve,reject)=>{
+     const reader=new FileReader();
+     reader.onerror=()=>reject(Error('Cannot read file.'));
+     reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+     reader.readAsDataURL(f);
+   });
+   return {name:f.name.normalize('NFC'),type:f.type||'application/octet-stream',size:f.size,sha256,data};
+ }));
+ if(current!==draftEdit||!sheet.open)return;
+ current.attachments.push(...uploads);
+ $('draftFiles').innerHTML=fileList(current,true);
+}
+async function download(row,index){
+ const expected=row.attachments[index];
+ const file=await api('attachment',{box:row.box,uid:row.uid,index,sha256:expected.sha256});
+ const bytes=Uint8Array.from(atob(file.data),ch=>ch.charCodeAt(0));
+ const key=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+ if(key!==expected.sha256||bytes.length!==expected.size)throw Error('The file changed. Refresh before downloading.');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+ a.download=expected.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
 function letter(m){
  const incoming=m.stage==='inbox', from=incoming?sender(m):nameOf(m.box);
  const to=incoming?myAddr(m.box):m.peer;
  let second=incoming?m.peer:myAddr(m.box);
- const notice=m.stage==='failed'?'The other planet declined this message. No stamp was spent.':
+ const failure={temporary:'Temporary refusal. Try again later.',permanent:'Permanent refusal. Check the address before trying again.',protocol:'The servers could not complete the SMTP conversation.'};
+ const notice=m.stage==='failed'?(failure[m.failureKind]||'Delivery failed.')+' No stamp was spent.':
+   m.stage==='queued'?'Queued. Your planet will check permission again before sending.':
    m.stage==='uncertain'?'Delivery is unconfirmed. Check the destination before sending again.':
    m.stage==='sending'?'Delivery pending. Refresh for the receipt.':'';
  return `<section class="letter">
    <div class="fromrow">${incoming?avatar(m):badge(m.box,38)}<div><strong>${e(from)}</strong><span class="senderaddr">${e(second)}</span>
     <div class="to">To ${e(to)}</div></div><time title="${e(fullTime(m.ts))}">${e(when(m.ts))}</time></div>
    <div class="messageBody" dir="auto">${e(m.body.trimEnd())}</div>
+   ${fileList(m)}
+   ${m.smtpPhase?`<div class="smtpDetail">SMTP · ${e(m.smtpPhase)} · ${e(m.smtpCode)}</div>`:''}
    ${notice?`<div class="warning">${e(notice)}</div>`:''}
    ${m.stage==='accepted'?`<div class="receipt">${I('check',14)} Accepted by ${e(data.peerDomain)}${data.plan?.history.some(r=>r.item===m.uid&&r.state==='spent')?' · 1 stamp':''}</div>`:''}
  </section>`;
@@ -169,6 +221,7 @@ function draftCard(m){
    <div class="tools">${tool('discard','Discard draft','trash',attrs)}</div></header>
    <div class="to">To ${e(m.peer)}</div>
    <div class="messageBody" dir="auto">${e(m.body)}</div>
+   ${fileList(m)}
    ${stale?'<p class="warning">Permissions changed. Edit and save before approval.</p>':''}
    <footer>${button('edit','Edit message','Edit','btn pale',attrs)}
    ${button('review','Review & send'+price,I('send',15)+'Review & send'+price,'btn primary',attrs+(stale?' disabled':''))}</footer></section>`
@@ -177,11 +230,14 @@ function reader(){
  const m=selectedMsg();
  if(!m)return `<article class="reader"><div class="placeholder">${I('mail',30)}<strong>Select a message</strong><p>Read, reply and review bot drafts here.</p></div></article>`;
  const group=thread(m),drafts=group.filter(x=>x.stage==='review'),others=group.filter(x=>x.stage!=='review');
- const other=others.at(-1)||m;
+ const other=m.stage==='failed'?m:others.at(-1)||m;
  const actions=m.stage==='review'?'':`${m.stage==='inbox'?tool('flag',m.unread?'Mark as read':'Mark unread',m.unread?'read':'mail','data-key="'+(m.unread?'read':'unread')+'"'):''}
    ${tool('flag',m.archived?'Move back':'Archive message',m.archived?'restore':'archive','data-key="'+(m.archived?'restore':'archive')+'"')}`;
  const box=boxBy(m.box);
- const ctl=box?.mode==='review'?
+ const ctl=['uncertain','queued','sending'].includes(other.stage)?'':
+   box?.mode==='review'&&other.stage==='failed'?
+    button('retry','Edit and retry',I('edit',16)+'Edit and retry','btn pale','data-uid="'+e(other.uid)+'"'):
+   box?.mode==='review'?
    button('reply',other.stage==='inbox'?'Reply':'Write again',I('reply',16)+(other.stage==='inbox'?'Reply':'Write again'),'btn pale','data-uid="'+e(other.uid)+'"'):
    button('mailbox','Review mailbox permissions',I('settings',16)+modeName[box?.mode]+' · Manage','btn pale','data-key="'+e(m.box)+'"');
  return `<article class="reader" aria-label="Message">
@@ -209,7 +265,7 @@ function render({keep=false,focusSearch=false}={}){
  if(focusSearch){let input=$('search');input.focus();input.setSelectionRange(query.length,query.length)}
 }
 function selectFolder(key='inbox',box=''){
- folder=key;filter=box;unreadOnly=false;query='';selected='';narrowOpen=false;drawer=false;
+ listLimit=50;folder=key;filter=box;unreadOnly=false;query='';selected='';narrowOpen=false;drawer=false;
 }
 function close(){sheet.close();panel=null}
 function modal(title,content,foot='',wide=false){
@@ -230,29 +286,37 @@ function item(act,title,subtitle,ico,opts=''){
 }
 
 function showCompose(msg=null,edit=false){
+ if(msg&&['uncertain','queued','sending'].includes(msg.stage))return;
+ const retry=msg?.stage==='failed',copy=edit||retry;
  const choices=data.boxes.filter(b=>b.mode==='review');
  if(!choices.length)return data.boxes.length?showSettings():showAdd();
  const box=msg?.box||(choices.find(b=>b.id===filter)?.id||choices.find(b=>b.kind==='human')?.id||choices[0].id);
  if(!choices.some(b=>b.id===box))return showMailbox(box);
- const subject=msg?(edit?msg.subject:'Re: '+msg.subject.replace(/^(re:\s*)+/i,'')):'';
- draftEdit={...(edit?{uid:msg.uid,version:msg.version}:{}),parent:msg?(edit?msg.parent:msg.mid):'',request:id()};
+ const subject=msg?(copy?msg.subject:'Re: '+msg.subject.replace(/^(re:\s*)+/i,'')):'';
+ draftEdit={...(edit?{uid:msg.uid,version:msg.version}:{}),...(retry?{retryOf:msg.uid}:{}),parent:msg?(copy?msg.parent:msg.mid):'',request:id(),
+    attachments:copy?[...(msg.attachments||[])]:[]};
  const options=choices.map(b=>`<option value="${e(b.id)}" ${b.id===box?'selected':''}>${e(myAddr(b.id))}</option>`).join('');
  const samples=(fixtures[scope==='hosted'?'garden':'hosted']||[]).map(([name])=>name+'@'+data.peerDomain);
  let hint=scope==='hosted'?'maya@garden.test':'scout@sampel-palnet.bots.test';
- modal(edit?'Edit draft':msg?'Reply':'New message',`<div class="mailForm">
+ modal(retry?'Edit and retry':edit?'Edit draft':msg?'Reply':'New message',`<div class="mailForm">
    <label><span>From</span><select id="from" ${msg?'disabled':''}>${options}</select></label>
-   <label><span>To</span><input id="to" type="email" list="contacts" autocomplete="off" value="${e(msg?.peer)}" placeholder="${hint}" spellcheck="false" ${draftEdit.parent?'readonly':''}></label>
+   <label><span>To</span><input id="to" type="email" list="contacts" autocomplete="off" value="${e(msg?.peer)}" placeholder="${hint}" spellcheck="false" ${draftEdit.parent&&!retry?'readonly':''}></label>
    <datalist id="contacts">${[...new Set([hint,...samples,...data.letters.map(x=>x.peer)])].map(addr=>`<option value="${e(addr)}">${e(nameOf(addr.split('@')[0]||'unknown'))}</option>`).join('')}</datalist>
    <label><span>Subject</span><input id="subject" maxlength="220" value="${e(subject)}" placeholder="Subject"></label>
-   <textarea id="body" aria-label="Message body" maxlength="1600" rows="8" placeholder="Write a message…">${e(edit?msg.body:'')}</textarea>
-   </div><div class="fine">One local recipient at ${e(data.peerDomain)}. No public mail.</div>`,
+   <textarea id="body" aria-label="Message body" maxlength="1600" rows="8" placeholder="Write a message…">${e(copy?msg.body:'')}</textarea>
+   </div>
+   <div id="draftFiles">${fileList(draftEdit,true)}</div>
+   <div class="attachBar">${secondary('attach','Attach files')}<small>8 files · 1 MiB total</small>
+   <input hidden type="file" id="fileInput" multiple aria-label="Choose files"></div>
+   <div class="fine">One local recipient at ${e(data.peerDomain)}. No public mail.</div>`,
    secondary('save','Save draft')+primary('saveReview',data.plan?'Review & send · '+money(data.plan.price):'Review & send'),true);
- $(msg?'body':'to').focus();
+ $('body').value=copy?msg.body:'';
+ $(retry||!msg?'to':'body').focus();
 }
 function getDraft(){
  const to=$('to').value.trim().toLowerCase(),sub=$('subject').value.trim(),body=$('body').value;
  if(!/^[a-z0-9][a-z0-9-]{0,31}@[\w.-]+$/.test(to)||!to.endsWith('@'+data.peerDomain))throw Error('Use one recipient at '+data.peerDomain+'.');
- if(!sub||bytes(sub)>220||!body.trim()||bytes(body)>1600)throw Error('Add a subject of up to 220 bytes and a message of up to 1,600 bytes.');
+ if(!sub||bytes(sub)>220||(!body.trim()&&!draftEdit.attachments.length)||bytes(body)>1600)throw Error('Use a subject up to 220 bytes. Add a file or a message up to 1,600 bytes.');
  return {...draftEdit,box:$('from').value,to,subject:sub,body};
 }
 function unblock(p){
@@ -268,12 +332,13 @@ function showReview(m){
  if(!m||m.stage!=='review')throw Error('Open a draft to review it.');
  const reason=unblock(p);
  const route=p?(p.tier==='dedicated'?'Direct from this planet':'Shared relay · can read this message'):'Direct from your own server';
- approval={uid:m.uid,box:m.box,version:m.version,to:m.peer,subject:m.subject,body:m.body,parent:m.parent,price:p?.price||0,tier:p?.tier,confirm:'send-once'};
+ approval={uid:m.uid,box:m.box,version:m.version,to:m.peer,subject:m.subject,body:m.body,parent:m.parent,attachments:m.attachments||[],price:p?.price||0,tier:p?.tier,confirm:'send-once'};
  const btn=p?'Send · '+money(p.price):'Send for free';
  modal('Review message',`<div class="receiptHead">${p?stamp(43):I('shield',30)}
    <div><strong>${p?'One stamp · '+money(p.price):'No postage'}</strong><small>${p?`${p.available} available · ${Math.max(0,p.daily-p.today)} sends left today`:'Self-hosted mail'}</small></div></div>
    ${itemLabel('From',myAddr(m.box))}${itemLabel('To',m.peer)}${itemLabel('Via',route)}
    <div class="reviewtext"><strong>${e(m.subject)}</strong><div class="messageBody" dir="auto">${e(m.body)}</div></div>
+   ${fileList(m)}
    <p class="fine">${localPreview?'This preview delivers to the other inbox in this browser.':'This sends an SMTP message to the other local test planet.'} No real charge.</p>
    ${reason?`<div class="warning">${e(reason)} ${button('postage','View postage','View postage','link')}</div>`:''}`,
    button('edit','Edit draft','Edit','btn pale','data-uid="'+e(m.uid)+'"')+primary('confirmSend',btn,reason?'disabled':''),true);
@@ -300,9 +365,10 @@ function showSettings(){
   ${data.boxes.map(b=>item('mailbox',nameOf(b.id),b.id+' · '+modeName[b.mode],b.kind==='bot'?'spark':'person','data-key="'+e(b.id)+'"')).join('')}
   ${item('add','Add a mailbox','Create a personal or bot address','plus')}
   <h3>Data</h3>
-  ${item('export','Export mail','Save this planet’s messages, drafts and policies as JSON','download')}
+  ${item('export','Export mail','Save messages, attachments, drafts and policies as JSON','download')}
+  ${localPreview?'':item('import','Import mail','Restore a lab export without giving bots permission to send.','plus')}
   ${localPreview?item('reset','Reset preview','Restore the sample mail on this device','refresh'):''}
-  <p class="fine">${localPreview?'Offline preview. Data stays in this browser. Run the local build for two real test planets.':'Two isolated test planets. Mail is stored in Gall. Only .test addresses work.'} No public email or real payments.</p>`);
+  <p class="fine">${localPreview?'Offline preview. Messages and attached files are saved in this browser. Run the local build for two real test planets.':'Two isolated test planets. Mail stays in your pier. Only .test addresses work.'} No public email or real payments.</p>`);
 }
 function showPlans(){
  const tier=data.plan.tier,next=tier==='shared'?'dedicated':'shared';
@@ -359,6 +425,7 @@ async function perform(btn){
  const row=btn.dataset.uid?data?.letters.find(r=>r.uid===btn.dataset.uid):selectedMsg();
  if($('formError'))$('formError').hidden=true;
  switch(action){
+ case 'more':listLimit+=50;render({keep:true});break;
  case 'folder':selectFolder(k);render();break;
  case 'filter':selectFolder('inbox',k);render();break;
  case 'unread':unreadOnly=!unreadOnly;selected='';render();break;
@@ -392,7 +459,17 @@ async function perform(btn){
    render({keep:true});notify({archive:'Archived',restore:'Restored',unread:'Marked unread',read:'Marked as read'}[k]);break;
  }
  case 'compose':showCompose();break;
- case 'reply':showCompose(row);break;
+ case 'retry':case 'reply':showCompose(row);break;
+ case 'attach':$('fileInput').click();break;
+ case 'removeFile':draftEdit.attachments.splice(Number(k),1);$('draftFiles').innerHTML=fileList(draftEdit,true);break;
+ case 'download':await download(row,Number(k));break;
+ case 'import':modal('Import mail','<p>Choose a trusted export from this planet. New mailboxes stay off or start in receive-only mode. Save restored drafts again before approval. Nothing will be sent.</p><input id="archiveFile" type="file" accept=".json" aria-label="Mail archive">',secondary('close','Cancel')+primary('restoreMail','Import'));break;
+ case 'restoreMail':{
+   const file=$('archiveFile').files[0];
+   if(!file||file.size>32*1024*1024)throw Error('Choose a JSON export up to 32 MiB.');
+   data=await api('import',{archive:JSON.parse(await file.text())});
+   close();selectFolder();render();notify('Imported '+data.imported+' messages');break;
+ }
  case 'edit':showCompose(row,true);break;
  case 'save':case 'saveReview':{
    const form=getDraft();data=await api('draft',form);
@@ -410,6 +487,7 @@ async function perform(btn){
    if(result.stage==='rejected'){render({keep:true});notify('Review the current draft again.',true);break;}
    selectFolder('sent');selected=result.uid;narrowOpen=true;render();
    if(result.stage==='accepted')notify(data.plan?'Accepted · 1 test stamp spent':'Accepted · No postage');
+   else if(['queued','sending'].includes(result.stage))notify(stageName[result.stage]+' · Waiting for a receipt');
    else notify(result.stage==='failed'?'Message declined. No stamp was spent.':'Unconfirmed. Check the other mailbox before retrying.',true);
    break;
  }
@@ -455,9 +533,16 @@ document.addEventListener('click',ev=>{
  const btn=ev.target.closest('button[data-act]');
  if(btn)busy(btn);
 });
+document.addEventListener('change',async ev=>{
+ if(ev.target.id!=='fileInput'||pending)return;
+ pending=true;
+ try{await attachFiles(ev.target)}
+ catch(err){fail(err)}
+ finally{pending=false;ev.target.value=''}
+});
 document.addEventListener('input',ev=>{
  if(ev.target.id==='search'){
-   query=ev.target.value;selected='';narrowOpen=false;render({focusSearch:true});
+   listLimit=50;query=ev.target.value;selected='';narrowOpen=false;render({focusSearch:true});
  }
 });
 window.matchMedia('(min-width: 801px)').addEventListener('change',()=>{if(data)render()});
@@ -472,14 +557,17 @@ document.addEventListener('keydown',ev=>{
  if(ev.target.matches('input,textarea,select'))return;
  if(ev.key==='/'){ev.preventDefault();$('search').focus()}
  if(ev.key==='c')showCompose();
- if(ev.key==='r'&&selectedMsg())showCompose(selectedMsg());
+ if(ev.key==='r'&&['inbox','failed'].includes(selectedMsg()?.stage))showCompose(selectedMsg());
  if(['j','k'].includes(ev.key)){
    const rows=getRows(),idx=rows.findIndex(x=>x.uid===selected)+(ev.key==='j'?1:-1);
-   if(rows[idx])root.querySelectorAll('.mailitem')[idx].click();
+   if(rows[idx]){
+     if(idx>=listLimit){listLimit+=50;render({keep:true})}
+     root.querySelectorAll('.mailitem')[idx].click();
+   }
  }
 });
 sheet.addEventListener('cancel',evt=>{if(pending)evt.preventDefault()});
-sheet.addEventListener('close',()=>{if(!sheet.open){sheet.innerHTML='';approval=null;panel=null}});
+sheet.addEventListener('close',()=>{if(!sheet.open){sheet.innerHTML='';approval=null;panel=null;draftEdit=null}});
 async function boot(){
  if(!localPreview){
    token=location.hash.slice(1)||sessionStorage.getItem('mailOwner')||'';
@@ -488,4 +576,10 @@ async function boot(){
  try{data=await api('snapshot');render()}
  catch(err){root.innerHTML='<div class="waiting">'+e(err.message)+'<br><br>'+primary('sync','Try again')+'</div>'}
 }
+setInterval(async()=>{
+ if(!data||pending||sheet.open||document.hidden||!data.letters.some(m=>['sending','queued'].includes(m.stage)))return;
+ const previous=data;
+ try{const next=await api('snapshot');if(!pending&&!sheet.open&&previous===data){data=next;render({keep:true})}}
+ catch(err){fail(err)}
+},2000);
 boot();

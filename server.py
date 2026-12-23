@@ -16,6 +16,7 @@ import webbrowser
 
 from office import Office, EXAMPLES, HERE
 from protocol.planets import Pair, private_dir
+from protocol.message import AlreadySubmitted
 
 def page(preview=False,nonce=""):
     def load(name): return (HERE/"web"/name).read_text()
@@ -75,9 +76,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_content_type()!="application/json": return self.reply(415,{"error":"Expected JSON."})
         try:
             size=int(self.headers.get("Content-Length","0"))
-            if not 0<size<=16384: return self.reply(413,{"error":"Request too large."})
+            limit=2*1024*1024 if bot is not None else 32*1024*1024
+            if not 0<size<=limit: return self.reply(413,{"error":"Request too large."})
             payload=json.loads(self.rfile.read(size))
             result=self.server.office.request(payload,bot)
+        except AlreadySubmitted as exc:
+            return self.reply(409,{"error":str(exc),**exc.receipt})
         except (ValueError,KeyError,TypeError,OverflowError,RecursionError) as exc:
             reason=str(exc) if type(exc).__name__ in ("PolicyError","Reject") else "Invalid request."
             return self.reply(409,{"error":reason})

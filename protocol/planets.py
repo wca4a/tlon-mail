@@ -22,7 +22,7 @@ GARDEN = "garden.test"
 DOMAIN = {"hosted": HOSTED, "garden": GARDEN}
 PEER = {"hosted":"garden", "garden":"hosted"}
 SHIP = {"hosted":"sampel-palnet", "garden":"palnet-sampel"}
-BIND = {"hosted":"::1", "garden":"127.0.0.1"}
+BIND = {"hosted":"::1", "garden":"::1"}
 OPENSSL = os.getenv("MAIL_OPENSSL") or ("/opt/homebrew/bin/openssl" if Path("/opt/homebrew/bin/openssl").is_file() else "openssl")
 
 def private_dir(folder):
@@ -83,7 +83,7 @@ class Planet:
         self.role=role
         self.name=SHIP[role]
         self.domain=DOMAIN[role]
-        self.ip=BIND[role]
+        self.ip=pair.bind[role]
         self.root=pair.root/role
         self.mx="mx."+self.domain
         private_dir(self.root)
@@ -102,9 +102,13 @@ class Planet:
         self.port=pair.port[role]
         self.binary=pair.build/"urbit"
         self.log=self.root/"runtime.log"
+        self.blobs=self.root/"p/.urb/mail"
+        self.projections={}
 
     def start(self):
         if self.proc is not None: raise RuntimeError("Already started")
+        if (self.root/"p").exists() and not (self.root/"p/.urb/mail-v2").is_file():
+            raise ValueError("Older or incomplete pier. Keep it intact and import an export into a new lab.")
         if len(os.fsencode(self.socket))>102:
             raise ValueError("Use a shorter data path for the two local Unix sockets.")
         peer=self.pair[PEER[self.role]]
@@ -121,6 +125,11 @@ class Planet:
                    URBIT_MAIL_DKIM_PATH=str(self.sign))
         if self.role=="hosted" and not self.pair.standalone:
             env.update(URBIT_MAIL_RELAY_PORT=str(self.pair.port["relay"]),URBIT_MAIL_GRANT=str(self.pair.grant))
+        env.update(URBIT_MAIL_LOCAL_IP=self.ip,URBIT_MAIL_BLOBS=str(self.blobs))
+        # Supply system roots explicitly on builds without compiled-in paths.
+        import ssl
+        roots=ssl.get_default_verify_paths().cafile
+        if roots: env["URBIT_MAIL_CA_FILE"]=roots
         args=[str(self.binary),"--no-dock","-t","--lite-boot","-L","-b","127.0.0.1","--http-port",
               str(self.pair.port[self.role+"Http"])]
         if not (self.root/"p").exists():
@@ -138,7 +147,10 @@ class Planet:
                 raise RuntimeError("Boot stopped. Inspect "+str(self.log))
             if "smtp: lab listener" in log and self.socket.is_socket():
                 # The listener alone is not proof that the Gall agent loaded.
-                self.snapshot()
+                if self.snapshot().get("schema")!="2":
+                    raise RuntimeError("The mail agent and runtime must both be v0.2.")
+                private_dir(self.blobs)
+                (self.root/"p/.urb/mail-v2").touch(mode=0o600)
                 return
             time.sleep(.2)
         raise TimeoutError("No mail listener. Inspect "+str(self.log))
@@ -154,12 +166,15 @@ class Planet:
             raise RuntimeError(f"Runtime stopped ({code}). Inspect {self.log}")
 
     def local(self,verb,obj=None):
-        if verb not in ("snapshot","poke"): raise ValueError("Unknown local command.")
+        if verb not in ("snapshot","raw","page","poke"): raise ValueError("Unknown local command.")
         # Only these fixed paths are used. %peek is read-only. Returning
         # the JSON noun directly also avoids the Khan thread close race with
         # larger responses over a small macOS Unix socket send buffer.
-        if verb=="snapshot":
-            raw=jam([9,"peek",1,"once","gx","mail","v1","snapshot","json",0])
+        if verb in ("snapshot","raw","page"):
+            path=["snapshot"]
+            if verb=="raw": path=["raw",obj["box"],obj["uid"]]
+            if verb=="page": path=["page",obj]
+            raw=jam([9,"peek",1,"once","gx","mail","v1",*path,"json",0])
         else:
             payload=json.dumps(obj,ensure_ascii=False,separators=(",",":")).encode("utf-8")
             raw=jam([9,"fyrd","base","mail-local","noun","noun","poke",payload])
@@ -170,7 +185,7 @@ class Planet:
             tag,size=struct.unpack("<BI",exact(sock,5))
             if tag or size<1 or size>16*1024*1024: raise ValueError("Invalid local response.")
             response=cue(exact(sock,size))
-        if verb=="snapshot":
+        if verb in ("snapshot","raw","page"):
             rid,kind,ok,omen,_,mark,content=unroll(response,6)
             if (rid,kind,ok,omen,mark)!=(9,atom("peek"),0,atom("omen"),atom("json")):
                 raise RuntimeError("No planet snapshot. Inspect "+str(self.log))
@@ -181,7 +196,34 @@ class Planet:
         return json.loads(data(int(text(value).replace(".",""),16)))
 
     def snapshot(self):
-        return self.local("snapshot")
+        snap=self.local("snapshot")
+        cursor=snap.pop("next","0")
+        while cursor!="0":
+            page=self.local("page",cursor)
+            if int(page["next"].replace(".",""))>=int(cursor.replace(".","")):
+                raise RuntimeError("Invalid mail page cursor.")
+            snap["letters"].extend(page["letters"])
+            cursor=page["next"]
+        return snap
+
+    def raw(self,row):
+        """Read one wire, never every stored message in a single scry."""
+        from .files import load,store,check
+        with self.lock:
+            check(row["stage"]=="inbox","Only received messages have original wire data.")
+            if row["wire"]:
+                return load(self.blobs,row["wire"])
+            raw=self.local("raw",row).encode("ascii")
+            if not raw:
+                # An earlier view might already have packed this snapshot.
+                cur=next(x for x in self.snapshot()["letters"]
+                         if x["uid"]==row["uid"] and x["box"]==row["box"])
+                if cur["wire"]: return load(self.blobs,cur["wire"])
+            key=store(self.blobs,raw)
+            check(self.command(row["box"],"pack",uid=row["uid"],wire=key)=="packed",
+                  "The original message is still on the planet. Refresh to try again.")
+            row["wire"]=key
+            return raw
 
     def command(self,box,op,**fields):
         nonce=secrets.token_hex(12)
@@ -192,15 +234,16 @@ class Planet:
         return res["result"]
 
 class Pair:
-    def __init__(self,root,build,standalone=False):
+    def __init__(self,root,build,standalone=False,ipv4_peer=False):
         self.standalone=standalone
+        self.bind=dict(BIND,garden="127.0.0.1" if ipv4_peer else "::1")
         self.root=Path(root).resolve()
         self.build=Path(build).resolve()
         private_dir(self.root)
         if not (self.build/"urbit").is_file(): raise RuntimeError("Build Vere before starting.")
         self.port={}
         for name in ["hosted","garden","hostedHttp","gardenHttp","relay","fallback"]:
-            self.port[name]=available(BIND.get(name,"127.0.0.1"),self.port.values())
+            self.port[name]=available(self.bind.get(name,"127.0.0.1"),self.port.values())
         self.kernel=stage(self.build,self.root)
         if not self.standalone:
             self.relay_cert,self.relay_key=cert(self.root/"network","out.bots.test","127.0.0.1")
@@ -208,12 +251,19 @@ class Pair:
         self.grant=self.root/"network"/"permit"
         self.data={role:Planet(self,role) for role in DOMAIN}
 
+    def permit_path(self,uid):
+        import re
+        if not re.fullmatch(r"out-[0-9.]+-[a-f0-9]{24}",uid):
+            raise ValueError("Invalid hosted message ID.")
+        return self.grant.with_name("permit."+uid)
+
     def __getitem__(self,key):
         return self.data[key]
 
     @contextlib.contextmanager
     def running(self):
-        if not self.standalone and self.grant.exists(): self.grant.unlink() # expired one-use authorization only
+        if not self.standalone:
+            for stale in self.grant.parent.glob("permit.out-*"): stale.unlink()
         with contextlib.ExitStack() as resources:
             for p in self.data.values():
                 resources.callback(p.stop)

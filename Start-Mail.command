@@ -30,10 +30,8 @@ if [[ "${1:-}" == "--check" ]]; then
 fi
 if [[ -n "${MAIL_STATE:-}" ]]; then
   state="$MAIL_STATE"
-elif [[ "$kit" == */outputs/Tlon-Mail-Mac && -d "$kit/../../work/postage" ]]; then
-  state="$(cd "$kit/../../work/postage" && pwd -P)/maildata"
 else
-  state="$HOME/.tlon-mail-lab"
+  state="$HOME/.tlon-mail-lab-v2"
 fi
 echo "Mail data: $state"
 if [[ "${MAIL_BROWSER:-1}" == 1 ]]; then

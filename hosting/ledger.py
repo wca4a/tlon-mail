@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import os
 from pathlib import Path
+from protocol.files import MULTI
 import sqlite3
 import time
 import secrets
@@ -103,29 +104,40 @@ class Ledger:
                  AND state='reserved' AND digest=? AND route='shared' AND ts>=?""",
                  (self.owner,item,digest,int(self.now())-120)).rowcount)
     def settle(self,item,stage):
+        # A local UI deadline is not a delivery decision. In particular a
+        # slow relay must still be able to claim a live reservation.
+        if stage in ("sending","queued"): return
         outcome={"accepted":"spent","failed":"released","rejected":"released"}.get(stage,"held")
         with self.tx() as cur:
             cur.execute("""UPDATE postage SET state=? WHERE owner=? AND item=?
                            AND state IN ('reserved','forwarding','held')""",(outcome,self.owner,item))
-    def recover(self,rows):
-        # Restart-only. Previous grants have been removed and no previous
-        # runtime is alive. Never auto-resend an ambiguous handoff.
+    def reconcile(self,rows,restart=False):
         known={x["uid"]:x["stage"] for x in rows}
         with self.tx() as cur:
-            rows=cur.execute("""SELECT item,state FROM postage WHERE owner=?
+            items=cur.execute("""SELECT item,state FROM postage WHERE owner=?
                AND state IN ('reserved','forwarding','held')""",(self.owner,)).fetchall()
-        for row in rows:
+        finished=[]
+        for row in items:
             stage=known.get(row["item"])
-            if stage=="review" and row["state"]=="reserved": stage="rejected"
-            self.settle(row["item"],stage)
+            if stage in ("review","discarded") and row["state"] in ("held","reserved"):
+                # The durable transition to sending did not take place.
+                stage="rejected"
+            if stage in ("accepted","failed","rejected","uncertain") or (restart and stage is None):
+                self.settle(row["item"],stage)
+                finished.append(row["item"])
+        return finished
 
-def digest(mailbox,item,peer,subject,body,parent=""):
+    def recover(self,rows):
+        return self.reconcile(rows,restart=True)
+
+def digest(mailbox,item,peer,subject,body,parent="",bundle=""):
     """Match the vane's exact immutable pre-MIME frame."""
     domain=mailbox.split("@",1)[1]
     lines=([f"In-Reply-To: {parent}"] if parent else [])+[
         "From: "+mailbox,"To: "+peer,f"Message-ID: <mail-{item}@{domain}>",
-        "Subject: "+subject,"Content-Type: text/plain; charset=utf-8",
-        "Content-Transfer-Encoding: base64","",body,"."]
+        "Subject: "+subject,"MIME-Version: 1.0",
+        "Content-Type: "+(MULTI if bundle else "text/plain; charset=utf-8"),
+        "Content-Transfer-Encoding: "+("7bit" if bundle else "base64"),"",bundle or body,"."]
     return hashlib.sha256("\r\n".join(lines).encode("utf-8")).hexdigest()
 
 def permit(file,route,proof,sender,recipient,ttl=45):

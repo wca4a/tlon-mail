@@ -21,10 +21,14 @@
 #define SMTP_STLS c3_s4('s','t','l','s')
 #define SMTP_SECU c3_s4('s','e','c','u')
 #define SMTP_PEERS 8
-#define SMTP_LINES 64
-#define SMTP_BYTES 8192
+#define SMTP_LINES 256
+#define SMTP_BYTES 16384
+#define SMTP_MESSAGE (2u * 1024u * 1024u)
 #define SMTP_IDLE 30000
-#define SMTP_TTL 120000
+// A recipient may be committing thousands of lines on slow storage. The
+// final DATA response gets its own bounded budget, independently of the UI.
+#define SMTP_FINAL 180000
+#define SMTP_TTL 300000
 
 typedef struct smtp_driver smtp_driver;
 typedef struct smtp_peer {
@@ -43,6 +47,8 @@ typedef struct smtp_peer {
   SSL*              ssl;
   char              wire[16384];
   size_t            used;
+  char*             message;       // signed DATA only, bounded and owned until close
+  size_t            start, length;
   char              in[SMTP_BYTES], out[SMTP_BYTES];
 } smtp_peer;
 
@@ -57,7 +63,7 @@ struct smtp_driver {
   int         port, peer_port, relay_port, active, refs, garden, managed;
   const char *grant;
   EVP_PKEY   *dkim;
-  const char *peer_mx, *peer_ip;
+  const char *peer_mx, *peer_ip, *local_ip, *store;
 };
 
 static void smtp_pump(smtp_peer* p);
@@ -74,6 +80,7 @@ smtp_free_peer(uv_handle_t* h)
 {
   smtp_peer* p = h->data;
   SSL_free(p->ssl);
+  if ( p->message ) c3_free(p->message);
   c3_free(p);
 }
 
@@ -98,7 +105,10 @@ smtp_sweep(uv_timer_t* timer)
   smtp_peer *p = d->peers, *next;
   for ( ; p; p = next ) {
     next = p->next;
-    if ( now >= p->idle || now >= p->expires ) smtp_close(p, 1);
+    if ( now >= p->idle || now >= p->expires ) {
+      u3l_log("smtp: %s lab connection timed out",p->id ? "inbound" : "outbound");
+      smtp_close(p, 1);
+    }
   }
 }
 
@@ -202,6 +212,20 @@ smtp_pump(smtp_peer* p)
     if ( p->used || p->ssl || !smtp_tls_begin(p) ) { smtp_close(p, 1); return; }
   }
   if ( p->ssl && smtp_flush(p) ) return;
+  // Feed at most one block to the TLS BIO per write completion. Never
+  // borrow an Arvo atom or reuse a libuv buffer during an async write.
+  while ( p->message && p->start < p->length ) {
+    size_t left = p->length - p->start;
+    int n = (int)(left > SMTP_BYTES ? SMTP_BYTES : left);
+    ERR_clear_error();
+    if ( !p->secure || SSL_write(p->ssl, p->message + p->start, n) != n ) {
+      smtp_close(p, 1); return;
+    }
+    p->start += (size_t)n;
+    p->idle=uv_now(u3L)+SMTP_FINAL;
+    if ( smtp_flush(p) ) return;
+  }
+  if ( p->message ) { c3_free(p->message); p->message = NULL; }
   if ( p->quit ) { smtp_close(p, 1); return; }
   if ( p->ssl && !p->secure ) {
     if ( !SSL_is_init_finished(p->ssl) ) {
@@ -288,18 +312,27 @@ smtp_pump(smtp_peer* p)
 // There is no network token or payment information in the ship event log.
 // A missing grant fails closed, even when the user runs their own Gall code.
 static int
-smtp_permit(smtp_peer *p)
+smtp_permit(smtp_peer *p, u3_atom uid)
 {
   smtp_driver *d = p->driver;
   if ( !d->managed ) return 1;
   if ( !d->grant ) return 0;
   char grant[800], route = 0, tail = 0;
-  int fd = open(d->grant, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  // Scope a permit to one queued job. Never consume another job's file.
+  char path[4096], id[65];
+  c3_w size = u3r_met(3, uid);
+  if ( size < 5 || size >= sizeof(id) ) return 0;
+  u3r_bytes(0, size, (c3_y*)id, uid);
+  id[size] = 0;
+  if ( strncmp(id,"out-",4) || strspn(id+4,"0123456789abcdef.-") != size-4 ) return 0;
+  int pl = snprintf(path,sizeof(path),"%s.%s",d->grant,id);
+  if ( pl < 1 || (size_t)pl >= sizeof(path) ) return 0;
+  int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   if ( fd < 0 ) return 0;
   struct stat st;
   int ok = !fstat(fd, &st) && S_ISREG(st.st_mode) && !(st.st_mode & 0077)
       && st.st_uid == geteuid() && st.st_size > 0 && st.st_size < sizeof(grant)
-      && !unlink(d->grant);
+      && !unlink(path);
   ssize_t n = ok ? read(fd, grant, sizeof(grant)-1) : -1;
   close(fd);
   if ( n <= 0 || n != st.st_size ) return 0;
@@ -309,6 +342,56 @@ smtp_permit(smtp_peer *p)
        || strlen(p->permit)!=64 || (route!='S' && route!='D')
        || p->expiry < time(NULL) || p->expiry > time(NULL)+120 ) return 0;
   p->relay = route=='S';
+  return 1;
+}
+
+// Read exactly one immutable MIME body from this pier by its SHA-256.
+// Filenames and paths in email never reach openat. A missing or modified
+// file aborts the transfer before we send any DATA bytes.
+static int
+smtp_bundle(smtp_peer *p, size_t at, c3_w *n)
+{
+  char key[65], hex[65];
+  if ( !p->driver->store || *n != at+64+3 ) return 0;
+  memcpy(key,p->out+at,64);
+  key[64]=0;
+  if ( strspn(key,"0123456789abcdef") != 64 ) return 0;
+  int dir = open(p->driver->store,O_RDONLY | O_NOFOLLOW | O_DIRECTORY);
+  if ( dir < 0 ) return 0;
+  int fd = openat(dir,key,O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  close(dir);
+  if ( fd < 0 ) return 0;
+  struct stat st;
+  int ok = !fstat(fd,&st) && S_ISREG(st.st_mode) && !(st.st_mode & 0077)
+        && st.st_uid == geteuid() && st.st_size > 2
+        && st.st_size <= SMTP_MESSAGE - at - 1024;
+  size_t len = ok ? (size_t)st.st_size : 0, pos = 0;
+  char *body = p->message + at;
+  while ( pos < len ) {
+    ssize_t part = read(fd,body+pos,len-pos);
+    if ( part <= 0 ) break;
+    pos += (size_t)part;
+  }
+  close(fd);
+  unsigned char digest[EVP_MAX_MD_SIZE];
+  unsigned int count = 0;
+  if ( !ok || pos != len || memcmp(body+len-2,"\r\n",2) ||
+       EVP_Digest(body,len,digest,&count,EVP_sha256(),NULL) != 1 || count!=32 ) return 0;
+  for ( int i=0; i<32; ++i ) snprintf(hex+2*i,3,"%02x",digest[i]);
+  if ( memcmp(hex,key,64) ) return 0;
+  // Generated multipart bodies are 7-bit, never dot-leading and contain
+  // only CRLF line endings. Enforce that contract again at the wire.
+  size_t col=0, lines=0;
+  for ( size_t i=0; i<len; ++i ) {
+    unsigned char c=(unsigned char)body[i];
+    if ( c=='\r' ) {
+      if ( ++i>=len || body[i]!='\n' || ++lines>32750 ) return 0;
+      col=0;
+    }
+    else if ( c<32 || c>126 || (!col && c=='.') || ++col>998 ) return 0;
+  }
+  p->message[at+len]='.';
+  *n=(c3_w)(at+len+1);
   return 1;
 }
 
@@ -333,6 +416,11 @@ smtp_encode(smtp_peer *p, c3_w *n)
   char *sep=strstr(p->out,"\r\n\r\n");
   if ( !sep ) return 0;
   size_t at=(size_t)(sep-p->out)+4, used=0;
+  p->message = c3_malloc(SMTP_MESSAGE+2);
+  memcpy(p->message,p->out,at);
+  if ( strstr(p->out,"\r\nContent-Type: multipart/mixed;") ) {
+    return smtp_bundle(p,at,n);
+  }
   for ( size_t i=at; i<*n-3; ++i ) {
     unsigned char c=(unsigned char)p->out[i];
     if ( !c || c=='\r' || used+2>sizeof(raw) ) return 0;
@@ -344,11 +432,11 @@ smtp_encode(smtp_peer *p, c3_w *n)
   if ( b<=0 ) return 0;
   for ( int pos=0; pos<b; ) {
     int width=(b-pos>76)?76:b-pos;
-    if ( at+width+4>=sizeof(p->out) ) return 0;
-    memcpy(p->out+at,encoded+pos,width); at+=width; pos+=width;
-    memcpy(p->out+at,"\r\n",2); at+=2;
+    if ( at+width+4>=SMTP_MESSAGE ) return 0;
+    memcpy(p->message+at,encoded+pos,width); at+=width; pos+=width;
+    memcpy(p->message+at,"\r\n",2); at+=2;
   }
-  p->out[at++]='.';
+  p->message[at++]='.';
   *n=(c3_w)at;
   return 1;
 }
@@ -363,17 +451,17 @@ smtp_sign(smtp_peer* p, c3_w* n)
                                  "Jul","Aug","Sep","Oct","Nov","Dec"};
   smtp_driver* d = p->driver;
   if ( p->id || !p->secure || !d->dkim || *n < 9 ||
-       memcmp(p->out + *n - 3, "\r\n.", 3) ) return 0;
-  p->out[*n] = 0;
-  char* split = strstr(p->out, "\r\n\r\n");
-  if ( !split || split - p->out > *n - 8 ) return 0;
-  size_t header_len = (size_t)(split - p->out) + 2;
+       memcmp(p->message + *n - 3, "\r\n.", 3) ) return 0;
+  p->message[*n] = 0;
+  char* split = strstr(p->message, "\r\n\r\n");
+  if ( !split || split - p->message > *n - 8 ) return 0;
+  size_t header_len = (size_t)(split - p->message) + 2;
   char* body = split + 4;
   if ( *body == '.' ) {
     if ( body[1] != '.' ) return 0;
     ++body;
   }
-  size_t body_len = *n - (size_t)(body - p->out) - 1;
+  size_t body_len = *n - (size_t)(body - p->message) - 1;
   if ( body_len < 3 ) return 0;
   time_t clock = time(NULL);
   struct tm utc;
@@ -388,29 +476,29 @@ smtp_sign(smtp_peer* p, c3_w* n)
   unsigned int digest_len = 0;
   if ( 1 != EVP_Digest(body, body_len, digest, &digest_len, EVP_sha256(), NULL)
        || digest_len != 32 || 44 != EVP_EncodeBlock(bh, digest, 32) ) return 0;
-  const char* opt = !strncmp(p->out, "In-Reply-To: ", 13) ? "in-reply-to:" : "";
+  const char* opt = !strncmp(p->message, "In-Reply-To: ", 13) ? "in-reply-to:" : "";
   char pre[512];
   int pl = snprintf(pre, sizeof(pre),
           "DKIM-Signature: v=1; a=rsa-sha256; c=simple/simple; d=%s; s=lab; "
-          "h=date:%sfrom:to:message-id:subject:content-type:content-transfer-encoding; bh=%s; b=",
+          "h=date:%sfrom:to:message-id:subject:mime-version:content-type:content-transfer-encoding; bh=%s; b=",
           d->garden ? "garden.test" : "sampel-palnet.bots.test", opt, (char*)bh);
   if ( pl <= 0 || (size_t)pl >= sizeof(pre) ) return 0;
   EVP_MD_CTX *md = EVP_MD_CTX_new();
   size_t bytes = sizeof(sig);
   int ok = md && 1 == EVP_DigestSignInit(md, NULL, EVP_sha256(), NULL, d->dkim)
               && 1 == EVP_DigestSignUpdate(md, date, (size_t)dl)
-              && 1 == EVP_DigestSignUpdate(md, p->out, header_len)
+              && 1 == EVP_DigestSignUpdate(md, p->message, header_len)
               && 1 == EVP_DigestSignUpdate(md, pre, (size_t)pl)
               && 1 == EVP_DigestSignFinal(md, sig, &bytes);
   EVP_MD_CTX_free(md);
   if ( !ok || bytes != 256 || 344 != EVP_EncodeBlock(b64, sig, 256) ) return 0;
   size_t add = (size_t)pl + 344 + 2 + (size_t)dl;
-  if ( add + *n + 2 > sizeof(p->out) ) return 0;
-  memmove(p->out + add, p->out, *n);
-  memcpy(p->out, pre, (size_t)pl);
-  memcpy(p->out + pl, b64, 344);
-  memcpy(p->out + pl + 344, "\r\n", 2);
-  memcpy(p->out + pl + 346, date, (size_t)dl);
+  if ( add + *n + 2 > SMTP_MESSAGE ) return 0;
+  memmove(p->message + add, p->message, *n);
+  memcpy(p->message, pre, (size_t)pl);
+  memcpy(p->message + pl, b64, 344);
+  memcpy(p->message + pl + 344, "\r\n", 2);
+  memcpy(p->message + pl + 346, date, (size_t)dl);
   *n += (c3_w)add;
   return 1;
 }
@@ -465,6 +553,14 @@ smtp_send(smtp_driver* d, c3_w id, c3_o bye, u3_atom txt, c3_w mode)
     smtp_close(p, 1);
     return;
   }
+  if ( mode == SMTP_SIGN ) {
+    memcpy(p->message+n, "\r\n", 2);
+    p->start=0;
+    p->length=n+2;
+    p->idle=uv_now(u3L)+SMTP_FINAL;
+    smtp_pump(p);
+    return;
+  }
   memcpy(p->out+n, "\r\n", 2);
   if ( !p->ssl ) { smtp_write(p, p->out, n+2); return; }
   ERR_clear_error();
@@ -507,11 +603,12 @@ smtp_listen(smtp_driver* d)
   if ( d->active ) return;
   struct sockaddr_storage addr;
   memset(&addr, 0, sizeof(addr));
-  int err = !d->garden
+  int v6 = !strcmp(d->local_ip,"::1");
+  int err = v6
           ? uv_ip6_addr("::1", d->port, (struct sockaddr_in6*)&addr)
           : uv_ip4_addr("127.0.0.1", d->port, (struct sockaddr_in*)&addr);
   if ( !err ) err = uv_tcp_bind(&d->listener, (const struct sockaddr*)&addr,
-                                 d->garden ? 0 : UV_TCP_IPV6ONLY);
+                                 v6 ? UV_TCP_IPV6ONLY : 0);
   if ( !err ) err = uv_timer_start(&d->timer, smtp_sweep, 1000, 1000);
   if ( !err ) err = uv_listen((uv_stream_t*)&d->listener, SMTP_PEERS, smtp_accept);
   if ( err ) {
@@ -521,7 +618,7 @@ smtp_listen(smtp_driver* d)
   d->active = 1;
   u3l_log("smtp: body batch cap %u lines, %u bytes", d->batch, SMTP_BYTES);
   u3l_log("smtp: lab listener %s:%d (fake only)",
-          d->garden ? "127.0.0.1" : "[::1]", d->port);
+          v6 ? "[::1]" : "127.0.0.1", d->port);
 }
 
 // The lab client (id 0) can connect ONLY to the other loopback address.
@@ -536,7 +633,7 @@ smtp_connected(uv_connect_t* req, int status)
 }
 
 static void
-smtp_dial(smtp_driver* d)
+smtp_dial(smtp_driver* d, u3_atom uid)
 {
   for ( smtp_peer* q = d->peers; q; q = q->next ) {
     if ( !q->id ) return;
@@ -557,14 +654,21 @@ smtp_dial(smtp_driver* d)
   d->count++;
   struct sockaddr_storage addr;
   memset(&addr, 0, sizeof(addr));
-  if ( !smtp_permit(p) ) {
+  if ( !smtp_permit(p,uid) ) {
     u3l_log("smtp: no valid hosted permit, refusing dial");
     smtp_close(p,1); return;
   }
   int port = p->relay ? d->relay_port : d->peer_port;
-  int err = d->garden
-          ? uv_ip6_addr(d->peer_ip, port, (struct sockaddr_in6*)&addr)
-          : uv_ip4_addr(d->peer_ip, port, (struct sockaddr_in*)&addr);
+  const char *ip = p->relay ? "127.0.0.1" : d->peer_ip;
+  int v6 = !strcmp(ip,"::1");
+  struct sockaddr_storage source;
+  memset(&source,0,sizeof(source));
+  int err = v6 ? uv_ip6_addr(ip,port,(struct sockaddr_in6*)&addr)
+               : uv_ip4_addr(ip,port,(struct sockaddr_in*)&addr);
+  if ( !err ) err = v6 ? uv_ip6_addr("::1",0,(struct sockaddr_in6*)&source)
+                        : uv_ip4_addr("127.0.0.1",0,(struct sockaddr_in*)&source);
+  if ( !err ) err = uv_tcp_bind(&p->tcp,(const struct sockaddr*)&source,0);
+  if ( !err ) u3l_log("smtp: lab dial %s -> %s:%d", v6 ? "[::1]" : "127.0.0.1", ip, port);
   if ( err ||
        uv_tcp_connect(&p->connect, &p->tcp, (const struct sockaddr*)&addr,
                       smtp_connected) ) {
@@ -583,9 +687,9 @@ smtp_kick(u3_auto* car, u3_noun wire, u3_noun card)
       ok = c3y;
       smtp_listen(d);
     }
-    else if ( c3y == u3r_p(card, SMTP_DIAL, &tag) && u3_nul == tag ) {
+    else if ( c3y == u3r_p(card, SMTP_DIAL, &tag) && c3y == u3ud(tag) ) {
       ok = c3y;
-      smtp_dial(d);
+      smtp_dial(d,tag);
     }
     else if ( c3y == u3r_trel(card, &tag, &id, &txt) &&
               (SMTP_STLS == tag || c3__read == tag) &&
@@ -659,9 +763,12 @@ u3_smtp_io_init(u3_pier* pier)
   // name and loopback address. A route outside this pair disables the driver.
   d->peer_mx = getenv("URBIT_MAIL_PEER_MX");
   d->peer_ip = getenv("URBIT_MAIL_PEER_IP");
-  if ( !d->peer_mx || !d->peer_ip ||
+  d->local_ip = getenv("URBIT_MAIL_LOCAL_IP");
+  d->store = getenv("URBIT_MAIL_BLOBS");
+  if ( !d->peer_mx || !d->peer_ip || !d->local_ip || !d->store ||
+       (strcmp(d->local_ip,"::1") && strcmp(d->local_ip,"127.0.0.1")) ||
        strcmp(d->peer_mx, d->garden ? "mx.sampel-palnet.bots.test" : "mx.garden.test") ||
-       strcmp(d->peer_ip, d->garden ? "::1" : "127.0.0.1") ) {
+       (strcmp(d->peer_ip,"::1") && strcmp(d->peer_ip,"127.0.0.1")) ) {
     c3_free(d);
     return 0;
   }
@@ -692,8 +799,17 @@ u3_smtp_io_init(u3_pier* pier)
        1 != SSL_CTX_use_certificate_chain_file(d->server, cert) ||
        1 != SSL_CTX_use_PrivateKey_file(d->server, key, SSL_FILETYPE_PEM) ||
        1 != SSL_CTX_check_private_key(d->server) ||
+       1 != SSL_CTX_set_default_verify_paths(d->client) ||
        1 != SSL_CTX_load_verify_locations(d->client, peer, NULL) ) {
     u3l_log("smtp: missing or invalid lab TLS configuration, disabling");
+    smtp_exit(&d->car);
+    return 0;
+  }
+  // Optional operator CA bundle augments the system paths. The lab still
+  // requires the configured peer certificate, MX DNS name and loopback IP.
+  const char *roots = getenv("URBIT_MAIL_CA_FILE");
+  if ( roots && 1 != SSL_CTX_load_verify_locations(d->client,roots,NULL) ) {
+    u3l_log("smtp: invalid CA bundle, disabling");
     smtp_exit(&d->car);
     return 0;
   }

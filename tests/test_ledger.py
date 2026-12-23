@@ -32,6 +32,31 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(self.b.status()["spent"],1)
         self.assertEqual(self.b.status()["held"],0)
         with self.assertRaisesRegex(PolicyError,"Already"): self.reserve("1")
+    def test_active_then_late_receipt(self):
+        self.b.grant("one-credit-id")
+        for item,stage in [("1","accepted"),("2","failed")]:
+            self.reserve(item)
+            for pending in ("queued","sending"):
+                self.b.settle(item,pending)
+                self.b.reconcile([dict(uid=item,stage=pending)])
+                self.assertEqual(self.b.status()["history"][0]["state"],"reserved")
+            self.assertTrue(self.b.forward(item,"signed"))
+            self.b.reconcile([dict(uid=item,stage=stage)])
+            self.assertEqual(self.b.status()["held"],0)
+        self.assertEqual(self.b.status()["today"],1)
+        self.assertEqual(self.b.status()["spent"],1)
+
+    def test_interrupted_approval(self):
+        self.b.grant("one-credit-id")
+        self.reserve("out-1")
+        self.b.settle("out-1","uncertain")
+        self.b.recover([dict(uid="out-1",stage="review")])
+        self.assertEqual(self.b.status()["held"],0)
+        self.reserve("out-1")
+        self.b.recover([dict(uid="out-1",stage="uncertain")])
+        self.assertEqual(self.b.status()["held"],1)
+        with self.assertRaises(PolicyError): self.reserve("out-1")
+
     def test_atomic_parallel_limit(self):
         self.b.grant("one-credit-id")
         def attempt(i):

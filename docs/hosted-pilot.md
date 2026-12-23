@@ -1,6 +1,6 @@
 # Direct mail on one hosted planet
 
-**Goal for the next session, December 19, 2026.** Establish whether an opt-in bot can exchange mail directly with a controlled Gmail inbox and a controlled Microsoft 365 inbox. Start with IPv6 in both directions. Preserve the local lab for regression tests. The network checks and the Internet mail test are separate milestones.
+**Pilot goal.** Establish whether an opt-in bot can exchange mail directly with a controlled Gmail inbox and a controlled Microsoft 365 inbox. Start with IPv6 in both directions. Preserve the local lab for regression tests. The network checks and the Internet mail test are separate milestones.
 
 ## 1. Reserve the test environment
 
@@ -10,7 +10,7 @@
 - [ ] Reserve an unused subdomain with permission to set MX, AAAA and TXT records. Obtain a certificate for its MX hostname and a separate DKIM key. Keep private keys and test addresses in operator-controlled storage. Leave existing personal and business mail untouched.
 - [ ] Confirm the owner controls both external inboxes and can inspect delivery headers and junk folders. Keep test messages short and synthetic. Authorize only these exact recipients and the bot under test. Disable unattended sends.
 
-**First stop/go decision.** Run the [non-delivery checks](diagnostics/README.md) from the proposed host or the planet's actual network namespace. A successful connection from an operator laptop only measures that laptop. Verify inbound routing with an authorized external IPv6 peer and a temporary, isolated SMTP listener that accepts no mail. Verify outbound STARTTLS to the current MX of each provider. Record the observed source address separately from the local socket address. A timeout before a greeting is a network observation, not a provider rejection.
+**First stop/go decision.** Run the [non-delivery checks](diagnostics/README.md) from the proposed host or the planet's actual network namespace. A successful connection from an operator laptop only measures that laptop. Verify inbound routing with an authorized external IPv6 peer and a temporary, isolated SMTP listener that accepts no mail. Verify outbound STARTTLS to the current MX of each provider. Record the observed source address separately from the local socket address. A timeout before a greeting leaves the cause unresolved.
 
 ## 2. Close the implementation gaps
 
@@ -18,9 +18,9 @@ The current Apple silicon binary is for local testing. Build a matching Vere and
 
 | Area | What the lab does now | What the pilot needs |
 | --- | --- | --- |
-| [Vere driver](../protocol/vere/smtp.c) and [registration](../protocol/vere/register.patch) | Requires a fake ship and hard-coded loopback peers. Loads lab certificates and signs a fixed sender domain. | Explicit per-ship opt-in, a host-controlled listener and source IP, maintained TLS, certificate rotation, per-domain DKIM and enforced egress restrictions outside the ship. |
-| [Arvo vane](../protocol/arvo/sys/vane/smtp.hoon) | Implements inbound and outbound SMTP. Assumes the lab's two-line STARTTLS offer, two fixed domains and small messages. | Parse real multiline replies, ESMTP parameters, STARTTLS negotiation and error codes. Check representative Gmail and Exchange MIME messages, line limits and oversized mail. Bound connections, storage and work before it enters the event log. |
-| [Gall mailbox](../protocol/mail/app/mail.hoon) and [owner adapter](../protocol/planets.py) | Stores the original message, permissions and receipts. The test harness and [Khan thread](../protocol/mail-local.hoon) assume two fake identities. | Use an authenticated, single-planet owner flow and verified domain binding. Keep approval tied to the exact message, alias and permission generation. Restrict unknown recipients and third-party relaying. |
+| [Vere driver](../protocol/vere/smtp.c) and [registration](../protocol/vere/register.patch) | Requires a fake ship and hard-coded loopback peers. Binds a matching loopback source, uses system roots plus lab certificates, and signs a fixed domain. | Explicit per-ship opt-in, a host-controlled listener and source IP, maintained TLS, certificate rotation, per-domain DKIM and enforced egress restrictions outside the ship. |
+| [Arvo vane](../protocol/arvo/sys/vane/smtp.hoon) | Parses multiline SMTP replies before and after STARTTLS, supports SIZE and records failure phase and code. Two test domains and a 2 MiB limit. | Check representative, sanitized Gmail and Exchange MIME messages and real provider extension lists. Scope additional ESMTP parameters and size policy. Bound connections, storage and work before it enters the event log. |
+| [Gall mailbox](../protocol/mail/app/mail.hoon) and [owner adapter](../protocol/planets.py) | Stores messages, files, permissions, a serialized queue and receipts. The test harness and [Khan thread](../protocol/mail-local.hoon) assume two fake identities. | Use an authenticated, single-planet owner flow and verified domain binding. Keep approval tied to the exact message, alias and permission generation. Restrict unknown recipients and third-party relaying. |
 | Delivery | The controller pins the peer, the native signer uses a lab selector and the test controller reports individual outcomes. | Resolve MX by priority and AAAA at delivery time. Respect Null MX and temporary DNS failures. Enforce exact approved recipients and reject nonpublic destinations. Track retries, bounces and ambiguous handoffs durably. |
 | Hosting | [Local shared routing](../hosting/network.py) and [test billing](../hosting/ledger.py) are optional simulations. | Use the direct route in both directions. No shared fallback MX or SMTP submission relay. Keep abuse controls, rate limits and an immediate stop independent of billing. |
 

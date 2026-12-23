@@ -23,7 +23,9 @@ class Peer(smtplib.SMTP):
     def _get_socket(self, host, port, timeout):
         self.result["phase"] = "connect"
         sock = socket.create_connection((str(self.addr), port), timeout=timeout)
-        self.result["phase"] = "greeting"
+        self.result.update(phase="greeting", source_ip=sock.getsockname()[0],
+                           source_port=sock.getsockname()[1], peer_ip=sock.getpeername()[0],
+                           peer_port=sock.getpeername()[1])
         return sock
 
 
@@ -31,7 +33,7 @@ def check(host, addr, helo):
     address = ipaddress.ip_address(addr)
     if not address.is_global or address.is_multicast or address.is_reserved:
         raise ValueError("The selected MX must have a public unicast address")
-    row = dict(mx=host, family=f"IPv{address.version}", mail_submitted=False,
+    row = dict(mx=host, selected_ip=addr, probe="network-only", family=f"IPv{address.version}", mail_submitted=False,
                time=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
     try:
         with Peer(address, row, host=host, port=25, local_hostname=helo, timeout=11) as peer:

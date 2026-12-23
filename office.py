@@ -11,7 +11,7 @@ import secrets
 import threading
 import time
 
-from protocol.message import box_id, check, Reject, compose, display, direct, TOKEN, find
+from protocol.message import box_id, check, Reject, compose, display, direct, TOKEN, find, attachment
 from protocol.planets import DOMAIN, HOSTED, GARDEN, SHIP, PEER
 
 
@@ -65,7 +65,7 @@ class Office:
                     smtp.sendmail(str(msg["From"]),[str(msg["To"])],msg.as_bytes())
         a=self.pair["hosted"]
         for r in a.snapshot()["letters"]:
-            v=display(r)
+            v=display(r,a)
             i=int(v["mid"].split("-")[1].split("@")[0])
             if not EXAMPLES["mail"][i][-1]: a.command(r["box"],"flag",uid=r["uid"],flag="read")
         compose(a,"scout",dict(to="maya@garden.test",body=EXAMPLES["reply"],request="example-draft",
@@ -81,6 +81,7 @@ class Office:
     def snapshot(self,scope,bot=None):
         p=self.pair[scope]
         snap=p.snapshot()
+        if self.ledger and scope=="hosted": self.outbound.reconcile(snap["letters"])
         if bot:
             alias=bot[1]
             snap["boxes"]=[r for r in snap["boxes"] if r["id"]==alias]
@@ -88,12 +89,12 @@ class Office:
                   and snap["boxes"][0]["mode"]!="off","This grant has expired.")
             snap["letters"]=[r for r in snap["letters"] if r["box"]==alias and
                              (r["stage"]=="inbox" or r["author"]=="bot")]
-        rows=[display(r) for r in snap["letters"] if r["stage"]!="discarded"]
+        rows=[display(r,p) for r in snap["letters"] if r["stage"]!="discarded"]
         # Use the synthetic fixture's Date only for the timestamp of the seed.
         for r in rows:
             if r["stage"]=="inbox" and r["mid"].startswith("<example-"):
                 try:
-                    raw=find(snap["letters"],r["box"],r["uid"])["raw"]
+                    raw=p.raw(find(snap["letters"],r["box"],r["uid"])).decode("ascii")
                     line=next(x[6:] for x in raw.split("\r\n") if x.startswith("Date: "))
                     r["ts"]=int(email.utils.parsedate_to_datetime(line).timestamp())
                 except (ValueError,StopIteration,TypeError,OverflowError): pass
@@ -135,9 +136,15 @@ class Office:
                 return dict(token=token)
             elif op=="revoke":
                 self.tokens={k:v for k,v in self.tokens.items() if v[:2]!=(scope,box)}
+            elif op=="attachment":
+                row=find(p.snapshot()["letters"],box_id(box),data["uid"])
+                return attachment(p,row,data["index"],data["sha256"])
             elif op=="export":
-                raw=p.snapshot()
-                return dict(archive=dict(version=1,planet="~"+p.name,domain=p.domain,**raw))
+                from protocol.archive import export_mail
+                return dict(archive=export_mail(p))
+            elif op=="import":
+                from protocol.archive import import_mail
+                result["imported"]=import_mail(p,data["archive"])
             elif op=="flag":
                 check(data.get("flag") in ("archive","restore","read","unread","discard"),"Unknown flag.")
                 check(isinstance(data["uid"],str),"Invalid item.")
@@ -166,6 +173,9 @@ class Office:
                     self.ledger.change(data.get("tier"))
                 else:
                     self.ledger.pause(data["paused"])
+                    if data["paused"]:
+                        for row in p.snapshot()["letters"]:
+                            if row["stage"]=="queued": self.pair.permit_path(row["uid"]).unlink(missing_ok=True)
             else: raise Reject("Unknown action.")
             return dict(self.snapshot(scope,bot),**result)
 
